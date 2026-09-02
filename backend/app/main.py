@@ -34,9 +34,12 @@ app.add_middleware(
 
 # Mount API Routers
 app.include_router(api_router, prefix=settings.API_V1_STR)
+app.include_router(api_router, prefix="/api/backend/api/v1")
+app.include_router(api_router, prefix="/api/backend/v1")
 
 
 @app.get("/health", tags=["Health"])
+@app.get("/api/backend/health", tags=["Health"])
 async def health_check():
     return {
         "status": "healthy",
