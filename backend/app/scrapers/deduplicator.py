@@ -1,0 +1,186 @@
+import datetime
+import hashlib
+import re
+from typing import Optional, Tuple
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.models.job import ExperienceLevel, Job, JobStatus, RemoteType
+from app.models.job_source import JobSource
+from app.scrapers.base import ExtractedJob
+from app.scrapers.normalizer import (
+    normalize_employment_type,
+    normalize_experience_level,
+    normalize_location,
+    normalize_remote_type,
+    normalize_salary,
+)
+
+
+def compute_dedup_hash(company: str, title: str, location: Optional[str]) -> str:
+    """
+    Computes a deterministic SHA256 deduplication signature hash based on:
+    normalized(company) + "|" + normalized(title) + "|" + normalized(location)
+    """
+    def clean_company(val: Optional[str]) -> str:
+        if not val:
+            return ""
+        s = val.lower()
+        # Remove common corporate legal suffixes to unify company entities
+        s = re.sub(r'\b(inc|incorporated|llc|corp|corporation|ltd|limited|co|company)\b', '', s)
+        return re.sub(r'[^a-z0-9]', '', s)
+
+    def clean_str(val: Optional[str]) -> str:
+        if not val:
+            return ""
+        return re.sub(r'[^a-z0-9]', '', val.lower())
+
+    norm_company = clean_company(company)
+    norm_title = clean_str(title)
+    norm_location = clean_str(location)
+
+    payload = f"{norm_company}|{norm_title}|{norm_location}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+async def upsert_canonical_job(
+    db: AsyncSession,
+    source_id: int,
+    extracted: ExtractedJob,
+) -> Tuple[Job, bool]:
+    """
+    Strict Multi-Layer Deduplication Engine:
+    
+    Layer 1: Check JobSource table by source_url or external_job_id.
+    Layer 2: Check Job table by deterministic dedup_hash.
+    
+    If Match Found (Duplicate / Re-discovered):
+      - Update last_updated_at timestamp on canonical Job.
+      - Enrich missing metadata (description, compensation) if confidence is higher.
+      - Add or update the link in job_sources.
+      - Return (job, is_new=False).
+      
+    If New Position:
+      - Normalize fields (location hierarchy, compensation, remote type, experience level).
+      - Insert canonical Job with status UNVIEWED.
+      - Insert linked JobSource.
+      - Return (new_job, is_new=True).
+    """
+    dedup_hash = compute_dedup_hash(extracted.company, extracted.title, extracted.location)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    existing_job: Optional[Job] = None
+
+    # Layer 1: Check by direct source URL or external job ID
+    source_match_conditions = [JobSource.source_url == extracted.apply_url]
+    if extracted.external_job_id and extracted.external_job_id.strip():
+        source_match_conditions.append(JobSource.external_job_id == extracted.external_job_id.strip())
+
+    js_match_stmt = (
+        select(JobSource)
+        .where(or_(*source_match_conditions))
+        .limit(1)
+    )
+    js_match_res = await db.execute(js_match_stmt)
+    existing_js_match = js_match_res.scalar_one_or_none()
+
+    if existing_js_match:
+        existing_job = await db.get(Job, existing_js_match.job_id)
+
+    # Layer 2: Check by canonical deduplication hash if not already matched
+    if not existing_job:
+        hash_query = select(Job).where(Job.dedup_hash == dedup_hash)
+        hash_result = await db.execute(hash_query)
+        existing_job = hash_result.scalar_one_or_none()
+
+    # --- Case A: Duplicate Position Found ---
+    if existing_job:
+        # Touch last_updated_at
+        existing_job.last_updated_at = now
+
+        # Enrich description and compensation if missing or higher confidence
+        if extracted.description_markdown and (not existing_job.description_markdown or extracted.confidence_score >= existing_job.confidence_score):
+            existing_job.description_markdown = extracted.description_markdown
+        
+        if extracted.salary_raw and not existing_job.salary_raw:
+            existing_job.salary_min = extracted.salary_min
+            existing_job.salary_max = extracted.salary_max
+            existing_job.salary_currency = extracted.salary_currency
+            existing_job.salary_raw = extracted.salary_raw
+
+        # Add or update JobSource linkage
+        js_query = select(JobSource).where(
+            JobSource.job_id == existing_job.id,
+            JobSource.source_id == source_id,
+        )
+        js_result = await db.execute(js_query)
+        existing_source_link = js_result.scalar_one_or_none()
+
+        if existing_source_link:
+            existing_source_link.detected_at = now
+            existing_source_link.source_url = extracted.apply_url
+            existing_source_link.extracted_metadata = extracted.extracted_metadata
+        else:
+            new_source_link = JobSource(
+                job_id=existing_job.id,
+                source_id=source_id,
+                external_job_id=extracted.external_job_id,
+                source_url=extracted.apply_url,
+                extracted_metadata=extracted.extracted_metadata,
+                detected_at=now,
+            )
+            db.add(new_source_link)
+
+        return existing_job, False
+
+    # --- Case B: Brand New Position ---
+    country, state, city = normalize_location(extracted.location)
+    remote_type_enum = getattr(RemoteType, normalize_remote_type(extracted.remote_type or extracted.location), RemoteType.UNKNOWN)
+    exp_level_str = normalize_experience_level(extracted.title, extracted.description_markdown)
+    exp_level_enum = getattr(ExperienceLevel, exp_level_str, ExperienceLevel.UNKNOWN)
+
+    sal_min = extracted.salary_min
+    sal_max = extracted.salary_max
+    sal_curr = extracted.salary_currency or "USD"
+    sal_raw = extracted.salary_raw
+    if sal_raw and (sal_min is None or sal_max is None):
+        parsed_min, parsed_max, parsed_curr, _ = normalize_salary(sal_raw)
+        sal_min = sal_min or parsed_min
+        sal_max = sal_max or parsed_max
+        sal_curr = sal_curr or parsed_curr
+
+    new_job = Job(
+        title=extracted.title,
+        company=extracted.company,
+        location=extracted.location,
+        country=extracted.country or country,
+        state=extracted.state or state,
+        city=extracted.city or city,
+        remote_type=remote_type_enum,
+        employment_type=normalize_employment_type(extracted.employment_type),
+        experience_level=exp_level_enum,
+        salary_min=sal_min,
+        salary_max=sal_max,
+        salary_currency=sal_curr,
+        salary_raw=sal_raw,
+        description_markdown=extracted.description_markdown,
+        apply_url=extracted.apply_url,
+        status=JobStatus.UNVIEWED,
+        is_ai_enriched=False,
+        confidence_score=extracted.confidence_score,
+        dedup_hash=dedup_hash,
+        first_seen_at=now,
+        last_updated_at=now,
+    )
+    db.add(new_job)
+    await db.flush()  # Populate new_job.id
+
+    new_js = JobSource(
+        job_id=new_job.id,
+        source_id=source_id,
+        external_job_id=extracted.external_job_id,
+        source_url=extracted.apply_url,
+        extracted_metadata=extracted.extracted_metadata,
+        detected_at=now,
+    )
+    db.add(new_js)
+
+    return new_job, True

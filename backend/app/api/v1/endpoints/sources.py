@@ -1,0 +1,217 @@
+import asyncio
+from typing import Any, Dict, List, Optional
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.core.database import get_db
+from app.core.telemetry import TelemetryTracker
+from app.models.job_source import JobSource
+from app.models.source import HealthStatus, Source, SourceCurrentStatus
+from app.schemas.analyzer import AnalyzeUrlRequest, AnalyzeUrlResponse, SampleExtractedJob
+from app.schemas.common import MessageResponse
+from app.schemas.source import ActiveScrapeRun, SourceCreate, SourceResponse, SourceUpdate
+from app.scrapers.detector import SourceDetector
+from app.workers.tasks import _async_run_source_scrape
+
+router = APIRouter()
+
+
+@router.post("/analyze", response_model=AnalyzeUrlResponse)
+async def analyze_source_url(req: AnalyzeUrlRequest) -> Any:
+    """
+    Analyzes a target URL, detects ATS signatures (Greenhouse, Lever, Ashby, Workday)
+    or JSON-LD JobPosting schema, extracts sample jobs, and computes confidence score.
+    """
+    try:
+        scraper_type, ats_type, strategy, sample_jobs_raw, confidence, page_title = await SourceDetector.analyze_url(
+            url=req.url,
+            is_ai_enabled=req.is_ai_enabled
+        )
+
+        samples = [
+            SampleExtractedJob(
+                title=j.title,
+                company=j.company,
+                location=j.location,
+                remote_type=j.remote_type,
+                salary_raw=j.salary_raw,
+                apply_url=j.apply_url,
+                confidence_score=j.confidence_score,
+            )
+            for j in sample_jobs_raw[:10]  # Return top 10 preview items
+        ]
+
+        return AnalyzeUrlResponse(
+            url=req.url,
+            scraper_type=scraper_type,
+            ats_type=ats_type,
+            detected_strategy=strategy,
+            is_supported_ats=scraper_type.value == "ATS",
+            page_title=page_title,
+            discovered_jobs_count=len(sample_jobs_raw),
+            sample_jobs=samples,
+            confidence_score=confidence,
+            metadata={"sample_count": len(samples)}
+        )
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to analyze URL: {str(e)}")
+
+
+@router.get("/active-runs", response_model=List[Dict[str, Any]])
+async def get_active_scrape_runs() -> Any:
+    """Returns currently active scraping tasks with real-time timers and telemetry counters."""
+    return await TelemetryTracker.list_active_runs()
+
+
+@router.get("/runs/{run_id}/live-progress", response_model=Optional[Dict[str, Any]])
+async def get_run_live_progress(run_id: str) -> Any:
+    """Retrieves real-time progress state for a specific scraping execution."""
+    data = await TelemetryTracker.get_progress(run_id)
+    if not data:
+        return {
+            "run_id": run_id,
+            "status": "COMPLETED",
+            "elapsed_seconds": 0,
+            "pages_scanned": 1,
+            "current_job_title": "Finished",
+            "jobs_discovered": 0,
+            "jobs_matching": 0,
+            "jobs_new": 0,
+            "jobs_duplicate": 0,
+            "errors_count": 0,
+        }
+    return data
+
+
+@router.get("", response_model=List[SourceResponse])
+async def list_sources(
+    db: AsyncSession = Depends(get_db),
+    skip: int = 0,
+    limit: int = 100,
+) -> Any:
+    stmt = (
+        select(Source, func.count(JobSource.id).label("job_count"))
+        .outerjoin(JobSource, JobSource.source_id == Source.id)
+        .group_by(Source.id)
+        .order_by(Source.created_at.desc())
+        .offset(skip)
+        .limit(limit)
+    )
+    result = await db.execute(stmt)
+    rows = result.all()
+
+    response_items = []
+    for source, count in rows:
+        resp = SourceResponse.model_validate(source)
+        resp.total_jobs = count
+        response_items.append(resp)
+    return response_items
+
+
+@router.post("", response_model=SourceResponse)
+async def create_source(
+    source_in: SourceCreate,
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    # Check if URL already exists
+    stmt = select(Source).where(Source.url == source_in.url)
+    res = await db.execute(stmt)
+    if res.scalar_one_or_none():
+        raise HTTPException(status_code=400, detail="A source with this URL already exists.")
+
+    source = Source(
+        name=source_in.name,
+        custom_name=source_in.custom_name or source_in.name,
+        url=source_in.url,
+        scraper_type=source_in.scraper_type,
+        ats_type=source_in.ats_type,
+        target_categories=source_in.target_categories or [],
+        target_keywords=source_in.target_keywords or {},
+        schedule_cron=source_in.schedule_cron,
+        is_ai_enabled=source_in.is_ai_enabled,
+        rate_limit_delay_seconds=source_in.rate_limit_delay_seconds or 2.0,
+        health_status=HealthStatus.HEALTHY,
+        current_status=SourceCurrentStatus.IDLE,
+    )
+    db.add(source)
+    await db.commit()
+    await db.refresh(source)
+    resp = SourceResponse.model_validate(source)
+    resp.total_jobs = 0
+    return resp
+
+
+@router.get("/{source_id}", response_model=SourceResponse)
+async def get_source(
+    source_id: int,
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    stmt = (
+        select(Source, func.count(JobSource.id).label("job_count"))
+        .outerjoin(JobSource, JobSource.source_id == Source.id)
+        .where(Source.id == source_id)
+        .group_by(Source.id)
+    )
+    res = await db.execute(stmt)
+    row = res.first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Source not found.")
+    source, count = row
+    resp = SourceResponse.model_validate(source)
+    resp.total_jobs = count
+    return resp
+
+
+@router.patch("/{source_id}", response_model=SourceResponse)
+async def update_source(
+    source_id: int,
+    source_in: SourceUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    source = await db.get(Source, source_id)
+    if not source:
+        raise HTTPException(status_code=404, detail="Source not found.")
+
+    update_data = source_in.model_dump(exclude_unset=True)
+    for field, val in update_data.items():
+        setattr(source, field, val)
+
+    await db.commit()
+    await db.refresh(source)
+    return SourceResponse.model_validate(source)
+
+
+@router.delete("/{source_id}", response_model=MessageResponse)
+async def delete_source(
+    source_id: int,
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    source = await db.get(Source, source_id)
+    if not source:
+        raise HTTPException(status_code=404, detail="Source not found.")
+
+    await db.delete(source)
+    await db.commit()
+    return MessageResponse(message=f"Source '{source.name}' successfully deleted.")
+
+
+@router.post("/{source_id}/run")
+async def trigger_source_scrape(
+    source_id: int,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    source = await db.get(Source, source_id)
+    if not source:
+        raise HTTPException(status_code=404, detail="Source not found.")
+
+    # Execute directly or in background task
+    async def _run_job():
+        await _async_run_source_scrape(source_id=source_id)
+
+    background_tasks.add_task(_run_job)
+    return {
+        "status": "queued",
+        "message": f"Scrape job triggered for source '{source.custom_name or source.name}'.",
+        "source_id": source.id,
+    }

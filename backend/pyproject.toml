@@ -1,0 +1,21 @@
+[tool.poetry]
+name = "universal-job-scraper-backend"
+version = "1.0.0"
+description = "Universal Job Scraper & Management Platform Backend"
+authors = ["Principal Systems Architect <admin@jobscraper.io>"]
+readme = "README.md"
+
+[tool.poetry.dependencies]
+python = "^3.11"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+python_files = "test_*.py"
+filterwarnings = [
+    "ignore::DeprecationWarning",
+]

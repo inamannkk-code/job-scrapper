@@ -1,0 +1,72 @@
+import datetime
+from enum import Enum
+from typing import List, Optional
+from sqlalchemy import Boolean, DateTime, Float, Integer, String, JSON, Enum as SAEnum
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from app.core.database import Base
+
+
+class ScraperType(str, Enum):
+    ATS = "ATS"
+    GENERIC = "GENERIC"
+
+
+class ATSType(str, Enum):
+    GREENHOUSE = "GREENHOUSE"
+    LEVER = "LEVER"
+    ASHBY = "ASHBY"
+    WORKDAY = "WORKDAY"
+    GENERIC = "GENERIC"
+    UNKNOWN = "UNKNOWN"
+
+
+class HealthStatus(str, Enum):
+    HEALTHY = "HEALTHY"
+    WARNING = "WARNING"
+    ERROR = "ERROR"
+    PAUSED = "PAUSED"
+
+
+class SourceCurrentStatus(str, Enum):
+    IDLE = "IDLE"
+    RUNNING = "RUNNING"
+    QUEUED = "QUEUED"
+    WARNING = "WARNING"
+    ERROR = "ERROR"
+    PAUSED = "PAUSED"
+
+
+class Source(Base):
+    __tablename__ = "sources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    custom_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    url: Mapped[str] = mapped_column(String(1024), unique=True, index=True, nullable=False)
+    scraper_type: Mapped[ScraperType] = mapped_column(
+        SAEnum(ScraperType, native_enum=False), default=ScraperType.ATS, nullable=False
+    )
+    ats_type: Mapped[ATSType] = mapped_column(
+        SAEnum(ATSType, native_enum=False), default=ATSType.UNKNOWN, nullable=False
+    )
+    target_categories: Mapped[Optional[list]] = mapped_column(JSON, default=list, nullable=True)
+    target_keywords: Mapped[Optional[dict]] = mapped_column(JSON, default=dict, nullable=True)
+    current_status: Mapped[SourceCurrentStatus] = mapped_column(
+        SAEnum(SourceCurrentStatus, native_enum=False), default=SourceCurrentStatus.IDLE, nullable=False
+    )
+    schedule_cron: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    is_ai_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    rate_limit_delay_seconds: Mapped[float] = mapped_column(Float, default=2.0, nullable=False)
+    health_status: Mapped[HealthStatus] = mapped_column(
+        SAEnum(HealthStatus, native_enum=False), default=HealthStatus.HEALTHY, nullable=False
+    )
+    last_run_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.datetime.now(datetime.timezone.utc),
+        nullable=False
+    )
+
+    # Relationships
+    job_sources: Mapped[List["JobSource"]] = relationship("JobSource", back_populates="source", cascade="all, delete-orphan")
+    scrape_runs: Mapped[List["ScrapeRun"]] = relationship("ScrapeRun", back_populates="source", cascade="all, delete-orphan")
