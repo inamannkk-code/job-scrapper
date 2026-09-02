@@ -1,31 +1,31 @@
-FROM python:3.11-slim
-
-ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+FROM mcr.microsoft.com/playwright/python:v1.48.0-noble
 
 WORKDIR /app
 
-# Install system dependencies for compilation, lxml, psycopg, and Playwright
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+
+# Install system utilities and clean up cache
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
     curl \
-    libpq-dev \
-    libxml2-dev \
-    libxslt1-dev \
-    libmagic1 \
+    netcat-traditional \
     && rm -rf /var/lib/apt/lists/*
 
+# Install Python dependencies
 COPY requirements.txt .
-RUN pip install --upgrade pip && pip install -r requirements.txt
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r requirements.txt
 
-# Install Playwright browsers (chromium) and system dependencies
+# Install Playwright Chromium with system dependencies
 RUN playwright install chromium
-RUN playwright install-deps chromium || true
 
+# Copy application source
 COPY . .
 
-EXPOSE 8000
+# Copy and make entrypoint executable
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
