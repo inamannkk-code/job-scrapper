@@ -20,54 +20,76 @@ async def lifespan(app: FastAPI):
         await conn.run_sync(Base.metadata.create_all)
 
         # Ensure newly added columns exist in SQLite without requiring manual table rebuild
-        for col, col_type in [
-            ("workspace_id", "TEXT"),
-            ("hiring_company", "VARCHAR(255)"),
-            ("source_id", "INTEGER"),
-            ("source_name_cached", "VARCHAR(255)"),
-            ("source_url", "TEXT"),
-        ]:
-            try:
-                await conn.execute(text(f"ALTER TABLE jobs ADD COLUMN {col} {col_type}"))
-            except Exception:
-                pass
+        if "sqlite" in engine.url.drivername:
+            for col, col_type in [
+                ("workspace_id", "TEXT"),
+                ("hiring_company", "VARCHAR(255)"),
+                ("source_id", "INTEGER"),
+                ("source_name_cached", "VARCHAR(255)"),
+                ("source_url", "TEXT"),
+            ]:
+                try:
+                    await conn.execute(text(f"ALTER TABLE jobs ADD COLUMN {col} {col_type}"))
+                except Exception:
+                    pass
 
-        for col, col_type in [
-            ("workspace_id", "TEXT"),
-            ("domain", "VARCHAR(255)"),
-            ("favicon_url", "TEXT"),
-        ]:
-            try:
-                await conn.execute(text(f"ALTER TABLE sources ADD COLUMN {col} {col_type}"))
-            except Exception:
-                pass
+            for col, col_type in [
+                ("workspace_id", "TEXT"),
+                ("domain", "VARCHAR(255)"),
+                ("favicon_url", "TEXT"),
+            ]:
+                try:
+                    await conn.execute(text(f"ALTER TABLE sources ADD COLUMN {col} {col_type}"))
+                except Exception:
+                    pass
 
-        for table in ["folders", "categories", "smart_rules"]:
-            try:
-                await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN workspace_id TEXT"))
-            except Exception:
-                pass
+            for table in ["folders", "categories", "smart_rules"]:
+                try:
+                    await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN workspace_id TEXT"))
+                except Exception:
+                    pass
         
         # Seed default workspace if not exists
-        check_ws = await conn.execute(text(f"SELECT id FROM workspaces WHERE id = '{DEFAULT_WORKSPACE_ID}'"))
+        check_ws = await conn.execute(
+            text("SELECT id FROM workspaces WHERE id = :ws_id"),
+            {"ws_id": DEFAULT_WORKSPACE_ID}
+        )
         if not check_ws.first():
-            await conn.execute(text(
-                f"INSERT INTO workspaces (id, name, description, created_at, updated_at) "
-                f"VALUES ('{DEFAULT_WORKSPACE_ID}', 'Default Workspace', 'Primary workspace for all company portals, monitored sources, and jobs.', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
-            ))
+            await conn.execute(
+                text(
+                    "INSERT INTO workspaces (id, name, description, created_at, updated_at) "
+                    "VALUES (:id, 'Default Workspace', 'Primary workspace for all company portals, monitored sources, and jobs.', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+                ),
+                {"id": DEFAULT_WORKSPACE_ID}
+            )
 
         # Seed global default app settings if not exists
-        check_settings = await conn.execute(text(f"SELECT id FROM app_settings WHERE workspace_id = '{DEFAULT_WORKSPACE_ID}'"))
+        check_settings = await conn.execute(
+            text("SELECT id FROM app_settings WHERE workspace_id = :ws_id"),
+            {"ws_id": DEFAULT_WORKSPACE_ID}
+        )
         if not check_settings.first():
-            await conn.execute(text(
-                f"INSERT INTO app_settings (id, workspace_id, ai_enabled, ai_provider, selected_model, monthly_spend_limit_usd, current_month_spend_usd, updated_at) "
-                f"VALUES ('{DEFAULT_WORKSPACE_ID}', '{DEFAULT_WORKSPACE_ID}', 0, '{settings.AI_PROVIDER}', '{settings.GEMINI_MODEL}', 25.0, 0.0, CURRENT_TIMESTAMP)"
-            ))
+            await conn.execute(
+                text(
+                    "INSERT INTO app_settings (id, workspace_id, ai_enabled, ai_provider, selected_model, monthly_spend_limit_usd, current_month_spend_usd, updated_at) "
+                    "VALUES (:id, :ws_id, :ai_enabled, :provider, :model, 25.0, 0.0, CURRENT_TIMESTAMP)"
+                ),
+                {
+                    "id": DEFAULT_WORKSPACE_ID,
+                    "ws_id": DEFAULT_WORKSPACE_ID,
+                    "ai_enabled": False,
+                    "provider": settings.AI_PROVIDER,
+                    "model": settings.GEMINI_MODEL,
+                }
+            )
 
         # Backfill any null workspace_id and hiring_company in existing tables
         for table in ["sources", "jobs", "folders", "categories", "smart_rules"]:
             try:
-                await conn.execute(text(f"UPDATE {table} SET workspace_id = '{DEFAULT_WORKSPACE_ID}' WHERE workspace_id IS NULL"))
+                await conn.execute(
+                    text(f"UPDATE {table} SET workspace_id = :ws_id WHERE workspace_id IS NULL"),
+                    {"ws_id": DEFAULT_WORKSPACE_ID}
+                )
             except Exception:
                 pass
 
