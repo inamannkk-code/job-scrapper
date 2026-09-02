@@ -4,14 +4,13 @@ __pycache__/
 *$py.class
 *.so
 .Python
+# Python build artifacts
 build/
 develop-eggs/
 dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
 parts/
 sdist/
 var/
@@ -41,9 +40,15 @@ htmlcov/
 job_scraper.db
 backend/job_scraper.db
 backend/exports/
-exports/
+backend/exports_storage/
+/exports/
+/exports_storage/
 *.xlsx
 *.csv
+
+# Never ignore frontend source code
+!frontend/src/lib/**
+!frontend/src/app/(dashboard)/exports/**
 
 # Environment variables & secrets
 .env
