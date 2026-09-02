@@ -8,7 +8,17 @@ export type SourceCurrentStatus = "IDLE" | "RUNNING" | "QUEUED" | "WARNING" | "E
 
 export type RemoteType = "REMOTE" | "HYBRID" | "ONSITE" | "UNKNOWN";
 
-export type JobStatus = "UNVIEWED" | "VIEWED" | "NOT_RELEVANT" | "FAVORITE" | "TRASH";
+export type JobStatus =
+  | "INBOX"
+  | "SHORTLISTED"
+  | "IN_REVIEW"
+  | "APPLIED"
+  | "ARCHIVED"
+  | "NOT_RELEVANT"
+  | "TRASH"
+  | "UNVIEWED"
+  | "VIEWED"
+  | "FAVORITE";
 
 export type ExperienceLevel = "ENTRY" | "MID" | "SENIOR" | "LEAD" | "EXECUTIVE" | "UNKNOWN";
 
@@ -58,6 +68,12 @@ export interface Job {
   id: number;
   title: string;
   company: string;
+  hiring_company?: string;
+  workspace_id?: string;
+  source_id?: number;
+  source_name?: string;
+  source_name_cached?: string;
+  source_url?: string;
   location?: string;
   country?: string;
   state?: string;

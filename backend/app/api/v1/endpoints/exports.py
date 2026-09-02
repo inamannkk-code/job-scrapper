@@ -10,7 +10,7 @@ from app.core.database import get_db
 from app.models.export import ExportFormat, ExportHistory, ExportStatus
 from app.models.folder import job_folders
 from app.models.job import Job
-from app.schemas.export import ExportHistoryResponse, ExportRequest
+from app.schemas.export import ExportFilterRequest, ExportHistoryResponse, ExportRequest
 from app.services.export_service import ExportService
 from app.api.v1.endpoints.jobs import apply_job_filters
 
@@ -18,6 +18,52 @@ router = APIRouter()
 
 EXPORTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../exports_storage"))
 os.makedirs(EXPORTS_DIR, exist_ok=True)
+
+
+@router.post("/generate")
+async def generate_granular_export(
+    req: ExportFilterRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Direct multi-filtered export generation.
+    Filters by workspace, origin websites, hiring companies, categories, folders, statuses, and date range.
+    Returns the file stream directly for instant download.
+    """
+    jobs = await ExportService.query_jobs_for_export(db, req)
+
+    now_str = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    ext = "xlsx" if req.format == "xlsx" else "csv"
+    filename = f"jobs_export_{now_str}.{ext}"
+    file_path = os.path.join(EXPORTS_DIR, filename)
+
+    try:
+        if req.format == "xlsx":
+            ExportService.generate_excel(jobs, file_path, req.columns)
+            media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        else:
+            ExportService.generate_csv(jobs, file_path, req.columns)
+            media_type = "text/csv"
+
+        # Record in history
+        format_enum = ExportFormat.XLSX if req.format == "xlsx" else ExportFormat.CSV
+        export_record = ExportHistory(
+            filename=filename,
+            file_path=file_path,
+            format=format_enum,
+            status=ExportStatus.COMPLETED,
+            record_count=len(jobs),
+        )
+        db.add(export_record)
+        await db.commit()
+
+        return FileResponse(
+            path=file_path,
+            filename=filename,
+            media_type=media_type,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Export generation failed: {str(e)}")
 
 
 @router.post("", response_model=ExportHistoryResponse)
@@ -31,6 +77,7 @@ async def create_export(
         selectinload(Job.subcategory),
         selectinload(Job.folders),
         selectinload(Job.tags),
+        selectinload(Job.source),
     )
 
     if req.scope == "selected" and req.job_ids:

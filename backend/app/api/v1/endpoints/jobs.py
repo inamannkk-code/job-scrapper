@@ -1,6 +1,6 @@
 import datetime
 import math
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import delete, distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +10,7 @@ from app.models.category import Category, Subcategory
 from app.models.folder import Folder, job_folders
 from app.models.job import ExperienceLevel, Job, JobStatus, RemoteType
 from app.models.job_source import JobSource
+from app.models.source import Source
 from app.models.tag import Tag, job_tags
 from app.schemas.common import MessageResponse, PaginatedResponse
 from app.schemas.job import (
@@ -27,18 +28,37 @@ router = APIRouter()
 
 
 def apply_job_filters(query, filters: JobFilterParams):
+    if filters.workspace_id:
+        query = query.filter(Job.workspace_id == filters.workspace_id)
+    if filters.source_id:
+        query = query.filter(Job.source_id == filters.source_id)
+    if filters.hiring_company:
+        query = query.filter(
+            or_(
+                Job.hiring_company.ilike(f"%{filters.hiring_company}%"),
+                Job.company.ilike(f"%{filters.hiring_company}%"),
+            )
+        )
+    elif filters.company:
+        query = query.filter(
+            or_(
+                Job.hiring_company.ilike(f"%{filters.company}%"),
+                Job.company.ilike(f"%{filters.company}%"),
+            )
+        )
+
     if filters.search and filters.search.strip():
         term = f"%{filters.search.strip()}%"
         query = query.filter(
             or_(
                 Job.title.ilike(term),
+                Job.hiring_company.ilike(term),
                 Job.company.ilike(term),
+                Job.source_name_cached.ilike(term),
                 Job.location.ilike(term),
                 Job.description_markdown.ilike(term),
             )
         )
-    if filters.company:
-        query = query.filter(Job.company.ilike(f"%{filters.company}%"))
     if filters.location:
         query = query.filter(Job.location.ilike(f"%{filters.location}%"))
     if filters.remote_type:
@@ -76,43 +96,49 @@ def apply_job_filters(query, filters: JobFilterParams):
     if filters.to_date:
         query = query.filter(Job.first_seen_at <= filters.to_date)
 
-    # Sorting
-    sort_column = getattr(Job, filters.sort_by, Job.last_updated_at)
-    if filters.sort_order == "asc":
-        query = query.order_by(sort_column.asc())
-    else:
-        query = query.order_by(sort_column.desc())
-
     return query
 
 
 @router.get("", response_model=PaginatedResponse[JobResponse])
 async def list_jobs(
-    search: Optional[str] = None,
-    company: Optional[str] = None,
-    location: Optional[str] = None,
-    remote_type: Optional[RemoteType] = None,
-    status: Optional[JobStatus] = None,
-    experience_level: Optional[ExperienceLevel] = None,
-    category_id: Optional[int] = None,
-    subcategory_id: Optional[int] = None,
-    folder_id: Optional[int] = None,
-    tag_name: Optional[str] = None,
-    min_salary: Optional[float] = None,
-    max_salary: Optional[float] = None,
-    is_ai_enriched: Optional[bool] = None,
-    sort_by: str = "last_updated_at",
-    sort_order: str = "desc",
+    workspace_id: Optional[str] = Query(None),
+    source_id: Optional[int] = Query(None),
+    company: Optional[str] = Query(None),
+    hiring_company: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    location: Optional[str] = Query(None),
+    remote_type: Optional[RemoteType] = Query(None),
+    status: Optional[str] = Query(None),
+    experience_level: Optional[ExperienceLevel] = Query(None),
+    category_id: Optional[int] = Query(None),
+    subcategory_id: Optional[int] = Query(None),
+    folder_id: Optional[int] = Query(None),
+    tag_name: Optional[str] = Query(None),
+    min_salary: Optional[float] = Query(None),
+    max_salary: Optional[float] = Query(None),
+    is_ai_enriched: Optional[bool] = Query(None),
+    from_date: Optional[datetime.datetime] = Query(None),
+    to_date: Optional[datetime.datetime] = Query(None),
+    sort_by: str = Query("last_updated_at"),
+    sort_order: str = Query("desc"),
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
+    status_enum = None
+    if status and status.upper() != "ALL":
+        if hasattr(JobStatus, status.upper()):
+            status_enum = getattr(JobStatus, status.upper())
+
     filters = JobFilterParams(
-        search=search,
+        workspace_id=workspace_id,
+        source_id=source_id,
         company=company,
+        hiring_company=hiring_company,
+        search=search,
         location=location,
         remote_type=remote_type,
-        status=status,
+        status=status_enum,
         experience_level=experience_level,
         category_id=category_id,
         subcategory_id=subcategory_id,
@@ -121,6 +147,8 @@ async def list_jobs(
         min_salary=min_salary,
         max_salary=max_salary,
         is_ai_enriched=is_ai_enriched,
+        from_date=from_date,
+        to_date=to_date,
         sort_by=sort_by,
         sort_order=sort_order,
         page=page,
@@ -134,257 +162,239 @@ async def list_jobs(
         selectinload(Job.tags),
         selectinload(Job.job_sources),
     )
-
     filtered_query = apply_job_filters(base_query, filters)
 
-    # Count total
-    count_query = select(func.count(distinct(Job.id)))
-    count_filtered = apply_job_filters(count_query, filters)
-    total_res = await db.execute(count_filtered)
-    total = total_res.scalar() or 0
+    count_query = select(func.count()).select_from(apply_job_filters(select(Job), filters).subquery())
+    total_count_res = await db.execute(count_query)
+    total_count = total_count_res.scalar() or 0
 
-    # Paginate
-    paginated_query = filtered_query.offset((page - 1) * page_size).limit(page_size)
-    results = await db.execute(paginated_query)
-    jobs = results.scalars().unique().all()
+    sort_column = getattr(Job, filters.sort_by, Job.last_updated_at)
+    if filters.sort_order.lower() == "asc":
+        filtered_query = filtered_query.order_by(sort_column.asc())
+    else:
+        filtered_query = filtered_query.order_by(sort_column.desc())
 
-    total_pages = math.ceil(total / page_size) if total > 0 else 0
+    offset = (filters.page - 1) * filters.page_size
+    paginated_query = filtered_query.offset(offset).limit(filters.page_size)
+
+    result = await db.execute(paginated_query)
+    jobs = result.scalars().unique().all()
+
+    total_pages = math.ceil(total_count / filters.page_size) if filters.page_size > 0 else 1
 
     return PaginatedResponse(
-        items=[JobResponse.model_validate(j) for j in jobs],
-        total=total,
-        page=page,
-        page_size=page_size,
+        items=list(jobs),
+        total=total_count,
+        page=filters.page,
+        page_size=filters.page_size,
         total_pages=total_pages,
     )
 
 
-@router.patch("/bulk/status", response_model=MessageResponse)
-async def bulk_update_job_status(
-    req: JobBulkStatusUpdate,
+@router.get("/filters/companies")
+async def get_filter_companies(
+    workspace_id: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
+) -> List[Dict[str, Any]]:
+    """Returns unique hiring companies with their active job counts for quick-select combobox."""
+    query = (
+        select(
+            func.coalesce(Job.hiring_company, Job.company).label("company_name"),
+            func.count(Job.id).label("job_count")
+        )
+        .group_by("company_name")
+        .order_by(func.count(Job.id).desc())
+    )
+    if workspace_id:
+        query = query.where(Job.workspace_id == workspace_id)
+
+    result = await db.execute(query)
+    rows = result.all()
+    return [{"company": r[0], "count": r[1]} for r in rows if r[0]]
+
+
+@router.get("/filters/sources")
+async def get_filter_sources(
+    workspace_id: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> List[Dict[str, Any]]:
+    """Returns origin scraping websites with active job counts."""
+    query = (
+        select(
+            Source.id,
+            Source.name,
+            Source.custom_name,
+            Source.domain,
+            Source.favicon_url,
+            func.count(Job.id).label("job_count")
+        )
+        .outerjoin(Job, Job.source_id == Source.id)
+        .group_by(Source.id)
+        .order_by(func.count(Job.id).desc())
+    )
+    if workspace_id:
+        query = query.where(Source.workspace_id == workspace_id)
+
+    result = await db.execute(query)
+    rows = result.all()
+    return [
+        {
+            "source_id": r[0],
+            "name": r[2] or r[1],
+            "domain": r[3],
+            "favicon_url": r[4],
+            "job_count": r[5],
+        }
+        for r in rows
+    ]
+
+
+@router.get("/{id}", response_model=JobResponse)
+async def get_job(id: int, db: AsyncSession = Depends(get_db)) -> Any:
+    query = (
+        select(Job)
+        .options(
+            selectinload(Job.category),
+            selectinload(Job.subcategory),
+            selectinload(Job.folders),
+            selectinload(Job.tags),
+            selectinload(Job.job_sources),
+        )
+        .where(Job.id == id)
+    )
+    result = await db.execute(query)
+    job = result.scalar_one_or_none()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job
+
+
+@router.patch("/{id}/status", response_model=JobResponse)
+async def update_job_status_fast(
+    id: int,
+    payload: Dict[str, str],
+    db: AsyncSession = Depends(get_db)
 ) -> Any:
-    if not req.job_ids:
-        return MessageResponse(message="No jobs selected.")
+    """Fast status transition for Kanban drag-and-drop."""
+    job = await db.get(Job, id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
 
-    stmt = select(Job).where(Job.id.in_(req.job_ids))
-    res = await db.execute(stmt)
-    jobs = res.scalars().all()
+    new_status_str = payload.get("status", "").upper()
+    if not hasattr(JobStatus, new_status_str):
+        raise HTTPException(status_code=400, detail=f"Invalid status: {new_status_str}")
 
+    job.status = getattr(JobStatus, new_status_str)
+    job.last_updated_at = datetime.datetime.now(datetime.timezone.utc)
+    await db.commit()
+    await db.refresh(job)
+    return await get_job(id, db)
+
+
+@router.put("/{id}", response_model=JobResponse)
+async def update_job(id: int, payload: JobUpdate, db: AsyncSession = Depends(get_db)) -> Any:
+    job = await db.get(Job, id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    update_data = payload.model_dump(exclude_unset=True)
+    for field, value in update_data.items():
+        setattr(job, field, value)
+
+    job.last_updated_at = datetime.datetime.now(datetime.timezone.utc)
+    await db.commit()
+    await db.refresh(job)
+    return await get_job(id, db)
+
+
+@router.post("/bulk/status", response_model=MessageResponse)
+async def bulk_update_status(
+    payload: JobBulkStatusUpdate, db: AsyncSession = Depends(get_db)
+) -> Any:
     now = datetime.datetime.now(datetime.timezone.utc)
+    query = select(Job).where(Job.id.in_(payload.job_ids))
+    result = await db.execute(query)
+    jobs = result.scalars().all()
+
     for j in jobs:
-        j.status = req.status
+        j.status = payload.status
         j.last_updated_at = now
 
     await db.commit()
-    return MessageResponse(message=f"Updated status to {req.status.value} for {len(jobs)} jobs.")
-
-
-@router.patch("/{job_id}/status", response_model=JobResponse)
-async def update_single_job_status(
-    job_id: int,
-    req: JobStatusUpdate,
-    db: AsyncSession = Depends(get_db),
-) -> Any:
-    query = (
-        select(Job)
-        .where(Job.id == job_id)
-        .options(
-            selectinload(Job.category),
-            selectinload(Job.subcategory),
-            selectinload(Job.folders),
-            selectinload(Job.tags),
-            selectinload(Job.job_sources),
-        )
+    return MessageResponse(
+        message=f"Successfully updated status to '{payload.status.value}' for {len(jobs)} jobs."
     )
-    res = await db.execute(query)
-    job = res.scalar_one_or_none()
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
-
-    job.status = req.status
-    job.last_updated_at = datetime.datetime.now(datetime.timezone.utc)
-    await db.commit()
-    await db.refresh(job)
-    return job
-
-
-@router.get("/{job_id}", response_model=JobResponse)
-async def get_job(job_id: int, db: AsyncSession = Depends(get_db)) -> Any:
-    query = (
-        select(Job)
-        .where(Job.id == job_id)
-        .options(
-            selectinload(Job.category),
-            selectinload(Job.subcategory),
-            selectinload(Job.folders),
-            selectinload(Job.tags),
-            selectinload(Job.job_sources),
-        )
-    )
-    res = await db.execute(query)
-    job = res.scalar_one_or_none()
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
-    return job
-
-
-@router.patch("/{job_id}", response_model=JobResponse)
-async def update_job(
-    job_id: int,
-    job_in: JobUpdate,
-    db: AsyncSession = Depends(get_db)
-) -> Any:
-    query = (
-        select(Job)
-        .where(Job.id == job_id)
-        .options(
-            selectinload(Job.category),
-            selectinload(Job.subcategory),
-            selectinload(Job.folders),
-            selectinload(Job.tags),
-            selectinload(Job.job_sources),
-        )
-    )
-    res = await db.execute(query)
-    job = res.scalar_one_or_none()
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
-
-    update_data = job_in.model_dump(exclude_unset=True)
-    for field, val in update_data.items():
-        setattr(job, field, val)
-
-    job.last_updated_at = datetime.datetime.now(datetime.timezone.utc)
-    await db.commit()
-    await db.refresh(job)
-    return job
-
-
-@router.delete("/{job_id}", response_model=MessageResponse)
-async def hard_delete_job(job_id: int, db: AsyncSession = Depends(get_db)) -> Any:
-    job = await db.get(Job, job_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
-    await db.delete(job)
-    await db.commit()
-    return MessageResponse(message="Job deleted successfully.")
 
 
 @router.post("/bulk", response_model=MessageResponse)
-async def bulk_job_actions(
-    req: BulkJobActionRequest,
-    db: AsyncSession = Depends(get_db)
+@router.post("/bulk/actions", response_model=MessageResponse)
+async def bulk_actions(
+    payload: BulkJobActionRequest, db: AsyncSession = Depends(get_db)
 ) -> Any:
-    if not req.job_ids:
-        return MessageResponse(message="No jobs selected.")
-
     now = datetime.datetime.now(datetime.timezone.utc)
+    query = select(Job).options(selectinload(Job.folders)).where(Job.id.in_(payload.job_ids))
+    result = await db.execute(query)
+    jobs = result.scalars().all()
 
-    if req.action == "mark_viewed":
-        stmt = select(Job).where(Job.id.in_(req.job_ids))
-        res = await db.execute(stmt)
-        for j in res.scalars().all():
-            j.status = JobStatus.VIEWED
+    action = payload.action.lower()
+
+    if action in ["mark_viewed", "in_review"]:
+        for j in jobs:
+            j.status = JobStatus.IN_REVIEW
             j.last_updated_at = now
-    elif req.action == "mark_unviewed":
-        stmt = select(Job).where(Job.id.in_(req.job_ids))
-        res = await db.execute(stmt)
-        for j in res.scalars().all():
-            j.status = JobStatus.UNVIEWED
+    elif action in ["mark_unviewed", "inbox"]:
+        for j in jobs:
+            j.status = JobStatus.INBOX
             j.last_updated_at = now
-    elif req.action == "mark_not_relevant":
-        stmt = select(Job).where(Job.id.in_(req.job_ids))
-        res = await db.execute(stmt)
-        for j in res.scalars().all():
-            j.status = JobStatus.NOT_RELEVANT
+    elif action == "shortlist":
+        for j in jobs:
+            j.status = JobStatus.SHORTLISTED
             j.last_updated_at = now
-    elif req.action == "favorite":
-        stmt = select(Job).where(Job.id.in_(req.job_ids))
-        res = await db.execute(stmt)
-        for j in res.scalars().all():
+    elif action == "favorite":
+        for j in jobs:
             j.status = JobStatus.FAVORITE
             j.last_updated_at = now
-    elif req.action == "unfavorite":
-        stmt = select(Job).where(Job.id.in_(req.job_ids))
-        res = await db.execute(stmt)
-        for j in res.scalars().all():
-            j.status = JobStatus.UNVIEWED
+    elif action == "unfavorite":
+        for j in jobs:
+            j.status = JobStatus.INBOX
             j.last_updated_at = now
-    elif req.action == "move_to_trash":
-        stmt = select(Job).where(Job.id.in_(req.job_ids))
-        res = await db.execute(stmt)
-        for j in res.scalars().all():
+    elif action == "applied":
+        for j in jobs:
+            j.status = JobStatus.APPLIED
+            j.last_updated_at = now
+    elif action == "mark_not_relevant":
+        for j in jobs:
+            j.status = JobStatus.NOT_RELEVANT
+            j.last_updated_at = now
+    elif action == "move_to_trash":
+        for j in jobs:
             j.status = JobStatus.TRASH
             j.last_updated_at = now
-    elif req.action == "restore_from_trash":
-        stmt = select(Job).where(Job.id.in_(req.job_ids))
-        res = await db.execute(stmt)
-        for j in res.scalars().all():
-            j.status = JobStatus.UNVIEWED
+    elif action == "restore_from_trash":
+        for j in jobs:
+            j.status = JobStatus.INBOX
             j.last_updated_at = now
-    elif req.action == "hard_delete":
-        stmt = delete(Job).where(Job.id.in_(req.job_ids))
-        await db.execute(stmt)
-    elif req.action == "add_folder" and req.folder_id:
-        folder = await db.get(Folder, req.folder_id)
+    elif action == "hard_delete":
+        del_query = delete(Job).where(Job.id.in_(payload.job_ids))
+        await db.execute(del_query)
+        await db.commit()
+        return MessageResponse(message=f"Permanently deleted {len(payload.job_ids)} jobs.")
+    elif action == "add_folder" and payload.folder_id:
+        folder = await db.get(Folder, payload.folder_id)
         if not folder:
             raise HTTPException(status_code=404, detail="Folder not found")
-        for j_id in req.job_ids:
-            exists = await db.execute(
-                select(job_folders).where(
-                    job_folders.c.job_id == j_id,
-                    job_folders.c.folder_id == req.folder_id
-                )
-            )
-            if not exists.first():
-                await db.execute(
-                    job_folders.insert().values(job_id=j_id, folder_id=req.folder_id, added_at=now)
-                )
+        for j in jobs:
+            if folder not in j.folders:
+                j.folders.append(folder)
+    elif action == "remove_folder" and payload.folder_id:
+        folder = await db.get(Folder, payload.folder_id)
+        if not folder:
+            raise HTTPException(status_code=404, detail="Folder not found")
+        for j in jobs:
+            if folder in j.folders:
+                j.folders.remove(folder)
+    else:
+        raise HTTPException(status_code=400, detail=f"Unsupported bulk action: {payload.action}")
 
     await db.commit()
-    return MessageResponse(message=f"Action '{req.action}' executed successfully on {len(req.job_ids)} jobs.")
-
-
-@router.post("/{job_id}/enrich", response_model=JobResponse)
-async def enrich_single_job(job_id: int, db: AsyncSession = Depends(get_db)) -> Any:
-    query = (
-        select(Job)
-        .where(Job.id == job_id)
-        .options(
-            selectinload(Job.category),
-            selectinload(Job.subcategory),
-            selectinload(Job.folders),
-            selectinload(Job.tags),
-            selectinload(Job.job_sources),
-        )
-    )
-    res = await db.execute(query)
-    job = res.scalar_one_or_none()
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
-
-    text_to_enrich = f"{job.title} at {job.company}\n\n{job.description_markdown or ''}"
-    enriched_job = await AIEnrichmentService.enrich_job(raw_text=text_to_enrich)
-
-    if enriched_job:
-        job.title = enriched_job.title
-        job.company = enriched_job.company
-        if enriched_job.location:
-            job.location = enriched_job.location
-        if enriched_job.salary_min:
-            job.salary_min = enriched_job.salary_min
-            job.salary_max = enriched_job.salary_max
-            job.salary_currency = enriched_job.salary_currency
-            job.salary_raw = enriched_job.salary_raw
-        if enriched_job.remote_type and enriched_job.remote_type in RemoteType.__members__:
-            job.remote_type = RemoteType[enriched_job.remote_type]
-        if enriched_job.experience_level and enriched_job.experience_level in ExperienceLevel.__members__:
-            job.experience_level = ExperienceLevel[enriched_job.experience_level]
-        job.is_ai_enriched = True
-        job.confidence_score = 0.99
-        job.last_updated_at = datetime.datetime.now(datetime.timezone.utc)
-        await db.commit()
-        await db.refresh(job)
-
-    return job
+    return MessageResponse(message=f"Successfully applied action '{payload.action}' to {len(jobs)} jobs.")

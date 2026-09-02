@@ -1,5 +1,8 @@
 from app.models.user import User
-from app.models.source import Source, ScraperType, ATSType, HealthStatus
+from app.models.workspace import Workspace
+from app.models.app_settings import AppSettings
+from app.models.smart_rule import SmartRule
+from app.models.source import Source, ScraperType, ATSType, HealthStatus, SourceCurrentStatus
 from app.models.category import Category, Subcategory
 from app.models.folder import Folder, job_folders
 from app.models.tag import Tag, job_tags
@@ -10,10 +13,14 @@ from app.models.export import ExportPreset, ExportHistory, ExportFormat, ExportS
 
 __all__ = [
     "User",
+    "Workspace",
+    "AppSettings",
+    "SmartRule",
     "Source",
     "ScraperType",
     "ATSType",
     "HealthStatus",
+    "SourceCurrentStatus",
     "Category",
     "Subcategory",
     "Folder",

@@ -211,7 +211,7 @@ export function URLAnalyzer() {
           <div className="flex items-center justify-between">
             <CardTitle className="text-lg flex items-center gap-2">
               <Globe className="h-5 w-5 text-blue-600" />
-              Universal URL Inspector & Scraper Tester
+              Source URL Inspector
             </CardTitle>
             <Button
               variant="outline"
@@ -224,7 +224,7 @@ export function URLAnalyzer() {
             </Button>
           </div>
           <CardDescription>
-            Enter any company career page, custom WordPress job portal (e.g. zillionsolutionsgroup.ca), or ATS board URL (Greenhouse, Lever, Ashby, Workday).
+            Enter the URL of any career portal or job board to inspect and extract listings.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -290,7 +290,7 @@ export function URLAnalyzer() {
               <div className="relative flex-1">
                 <Input
                   type="url"
-                  placeholder="e.g. https://zillionsolutionsgroup.ca/career/all-jobs/ or https://boards.greenhouse.io/stripe"
+                  placeholder="https://example.com/careers"
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                   className="h-11 text-sm pl-4 pr-10"
@@ -330,34 +330,6 @@ export function URLAnalyzer() {
               </div>
             </div>
 
-            {/* Quick Demo Examples */}
-            <div className="flex items-center gap-2 text-xs text-slate-500 pt-1">
-              <span className="font-semibold text-slate-700 dark:text-slate-300">Quick Test URLs:</span>
-              <button
-                type="button"
-                onClick={() => setUrl("https://zillionsolutionsgroup.ca/career/all-jobs/")}
-                className="underline hover:text-blue-600 text-blue-600 font-medium"
-              >
-                WordPress Job Portal (Zillion Solutions)
-              </button>
-              <span>•</span>
-              <button
-                type="button"
-                onClick={() => setUrl("https://boards.greenhouse.io/stripe")}
-                className="underline hover:text-blue-600"
-              >
-                Greenhouse (Stripe)
-              </button>
-              <span>•</span>
-              <button
-                type="button"
-                onClick={() => setUrl("https://jobs.lever.co/spotify")}
-                className="underline hover:text-blue-600"
-              >
-                Lever (Spotify)
-              </button>
-            </div>
-
             {/* Options */}
             <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
               <label className="flex items-center gap-2 cursor-pointer">
@@ -372,8 +344,6 @@ export function URLAnalyzer() {
                   Enable AI Fallback & Enrichment (Only for ambiguous structures)
                 </span>
               </label>
-
-              <span className="text-slate-400">Two-stage deterministic extraction</span>
             </div>
           </form>
         </CardContent>

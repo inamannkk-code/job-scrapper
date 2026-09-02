@@ -1,12 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Filter, RotateCcw, Search, DollarSign, MapPin, Tag } from "lucide-react";
+import { Filter, RotateCcw, Search, DollarSign, MapPin, Tag, Globe } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
 import { Category, Folder } from "@/types";
+
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api/v1";
+
+interface SourceFilterItem {
+  source_id: number;
+  name: string;
+  domain?: string | null;
+  favicon_url?: string | null;
+  job_count: number;
+}
 
 interface JobFiltersProps {
   filters: Record<string, any>;
@@ -16,9 +26,10 @@ interface JobFiltersProps {
 
 const STATUS_TABS = [
   { label: "All Positions", value: "ALL" },
-  { label: "● Unviewed", value: "UNVIEWED" },
-  { label: "● Viewed", value: "VIEWED" },
-  { label: "★ Favorites", value: "FAVORITE" },
+  { label: "● Inbox", value: "INBOX" },
+  { label: "★ Shortlisted", value: "SHORTLISTED" },
+  { label: "⏱ In Review", value: "IN_REVIEW" },
+  { label: "✓ Applied", value: "APPLIED" },
   { label: "✕ Not Relevant", value: "NOT_RELEVANT" },
   { label: "🗑 Trash", value: "TRASH" },
 ];
@@ -26,10 +37,17 @@ const STATUS_TABS = [
 export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps) {
   const [folders, setFolders] = useState<Folder[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [sources, setSources] = useState<SourceFilterItem[]>([]);
 
   useEffect(() => {
     api.getFolders().then(setFolders).catch(() => {});
     api.getCategories().then(setCategories).catch(() => {});
+    
+    // Fetch distinct scraped sources
+    fetch(`${API_BASE_URL}/jobs/filters/sources`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then(setSources)
+      .catch(() => {});
   }, []);
 
   const handleChange = (key: string, value: any) => {
@@ -47,7 +65,11 @@ export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps
       {/* Status Tab Switcher */}
       <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 dark:border-slate-800 pb-3">
         {STATUS_TABS.map((tab) => {
-          const isActive = activeStatus === tab.value;
+          const isActive =
+            activeStatus === tab.value ||
+            (activeStatus === "FAVORITE" && tab.value === "SHORTLISTED") ||
+            (activeStatus === "UNVIEWED" && tab.value === "INBOX") ||
+            (activeStatus === "VIEWED" && tab.value === "IN_REVIEW");
           return (
             <button
               key={tab.value}
@@ -66,9 +88,9 @@ export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps
       </div>
 
       {/* Main Filter Controls */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         {/* Search Input */}
-        <div className="relative md:col-span-2">
+        <div className="relative lg:col-span-2">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <Input
             placeholder="Search title, company, skills..."
@@ -76,6 +98,26 @@ export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps
             onChange={(e) => handleChange("search", e.target.value)}
             className="pl-9 h-9 text-xs"
           />
+        </div>
+
+        {/* Scraped Portal Filter */}
+        <div>
+          <div className="relative">
+            <select
+              value={filters.source_id || "ALL"}
+              onChange={(e) =>
+                handleChange("source_id", e.target.value === "ALL" ? "ALL" : Number(e.target.value))
+              }
+              className="w-full h-9 px-3 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md font-medium text-slate-700 dark:text-slate-300 truncate"
+            >
+              <option value="ALL">All Scraped Portals</option>
+              {sources.map((s) => (
+                <option key={s.source_id} value={s.source_id}>
+                  {s.name} ({s.job_count})
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {/* Category Filter */}
@@ -116,18 +158,6 @@ export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps
             placeholder="Min Salary ($)"
             value={filters.min_salary || ""}
             onChange={(e) => handleChange("min_salary", e.target.value)}
-            className="pl-7 h-9 text-xs"
-          />
-        </div>
-
-        {/* Maximum Salary Input */}
-        <div className="relative">
-          <DollarSign className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
-          <Input
-            type="number"
-            placeholder="Max Salary ($)"
-            value={filters.max_salary || ""}
-            onChange={(e) => handleChange("max_salary", e.target.value)}
             className="pl-7 h-9 text-xs"
           />
         </div>

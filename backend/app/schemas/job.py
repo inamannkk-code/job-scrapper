@@ -11,6 +11,12 @@ from app.schemas.job_source import JobSourceResponse
 class JobBase(BaseModel):
     title: str
     company: str
+    hiring_company: Optional[str] = None
+    workspace_id: Optional[str] = "00000000-0000-0000-0000-000000000001"
+    source_id: Optional[int] = None
+    source_name: Optional[str] = None
+    source_name_cached: Optional[str] = None
+    source_url: Optional[str] = None
     location: Optional[str] = None
     country: Optional[str] = None
     state: Optional[str] = None
@@ -26,7 +32,7 @@ class JobBase(BaseModel):
     subcategory_id: Optional[int] = None
     description_markdown: Optional[str] = None
     apply_url: str
-    status: Optional[JobStatus] = JobStatus.UNVIEWED
+    status: Optional[JobStatus] = JobStatus.INBOX
     is_ai_enriched: Optional[bool] = False
     confidence_score: Optional[float] = 1.0
 
@@ -38,6 +44,7 @@ class JobCreate(JobBase):
 class JobUpdate(BaseModel):
     title: Optional[str] = None
     company: Optional[str] = None
+    hiring_company: Optional[str] = None
     location: Optional[str] = None
     country: Optional[str] = None
     state: Optional[str] = None
@@ -83,13 +90,16 @@ class JobBulkStatusUpdate(BaseModel):
 
 class BulkJobActionRequest(BaseModel):
     job_ids: List[int]
-    action: str  # "mark_viewed", "mark_unviewed", "mark_not_relevant", "favorite", "unfavorite", "move_to_trash", "restore_from_trash", "hard_delete", "add_folder", "remove_folder"
+    action: str
     folder_id: Optional[int] = None
 
 
 class JobFilterParams(BaseModel):
-    search: Optional[str] = None
+    workspace_id: Optional[str] = None
+    source_id: Optional[int] = None
     company: Optional[str] = None
+    hiring_company: Optional[str] = None
+    search: Optional[str] = None
     location: Optional[str] = None
     remote_type: Optional[RemoteType] = None
     status: Optional[JobStatus] = None
@@ -103,7 +113,7 @@ class JobFilterParams(BaseModel):
     is_ai_enriched: Optional[bool] = None
     from_date: Optional[datetime.datetime] = None
     to_date: Optional[datetime.datetime] = None
-    sort_by: Optional[str] = "last_updated_at"  # "first_seen_at", "last_updated_at", "salary_max", "company", "title"
-    sort_order: Optional[str] = "desc"  # "asc", "desc"
+    sort_by: Optional[str] = "last_updated_at"
+    sort_order: Optional[str] = "desc"
     page: int = 1
     page_size: int = 25

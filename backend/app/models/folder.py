@@ -17,7 +17,10 @@ class Folder(Base):
     __tablename__ = "folders"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True, autoincrement=True)
-    name: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), default="00000000-0000-0000-0000-000000000001", nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
     color: Mapped[str] = mapped_column(String(32), default="#3B82F6", nullable=False)  # Hex color code
     description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime.datetime] = mapped_column(
@@ -33,4 +36,5 @@ class Folder(Base):
     )
 
     # Relationships
+    workspace = relationship("Workspace", back_populates="folders")
     jobs: Mapped[List["Job"]] = relationship("Job", secondary=job_folders, back_populates="folders")

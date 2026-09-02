@@ -6,15 +6,17 @@ import {
   Briefcase,
   Layers,
   FolderTree,
-  Tag,
   Globe,
   History,
   FileSpreadsheet,
   PlusCircle,
   BarChart3,
-  Bot,
+  Settings,
+  PanelLeftClose,
+  PanelLeft,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useSidebar } from "@/context/sidebar-context";
 
 const navigation = [
   { name: "Dashboard", href: "/", icon: BarChart3 },
@@ -25,31 +27,57 @@ const navigation = [
   { name: "Categories", href: "/categories", icon: Layers },
   { name: "Execution History", href: "/history", icon: History },
   { name: "Exports Center", href: "/exports", icon: FileSpreadsheet },
+  { name: "Settings", href: "/settings", icon: Settings },
 ];
 
 export function Sidebar() {
   const pathname = usePathname();
+  const { isCollapsed, toggleSidebar } = useSidebar();
 
   return (
-    <aside className="w-64 border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 flex flex-col shrink-0 h-screen sticky top-0">
+    <aside
+      className={cn(
+        "border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 flex flex-col shrink-0 h-screen sticky top-0 transition-all duration-300 ease-in-out z-20",
+        isCollapsed ? "w-16" : "w-64"
+      )}
+    >
       {/* Brand Header */}
-      <div className="h-16 flex items-center px-6 border-b border-slate-200 dark:border-slate-800 gap-3">
-        <div className="h-9 w-9 rounded-lg bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20">
-          <Briefcase className="h-5 w-5" />
-        </div>
-        <div>
-          <h1 className="font-bold text-slate-900 dark:text-white text-base tracking-tight leading-tight">
-            Universal Scraper
-          </h1>
-          <p className="text-[11px] text-slate-500 font-medium">Enterprise Edition</p>
-        </div>
+      <div
+        className={cn(
+          "h-16 flex items-center border-b border-slate-200 dark:border-slate-800 transition-all",
+          isCollapsed ? "justify-center px-2" : "justify-between px-5"
+        )}
+      >
+        <Link href="/" className="flex items-center gap-3 overflow-hidden">
+          <div className="h-9 w-9 shrink-0 rounded-lg bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20">
+            <Briefcase className="h-5 w-5" />
+          </div>
+          {!isCollapsed && (
+            <span className="font-bold text-slate-900 dark:text-white text-base tracking-tight truncate">
+              Universal Scraper
+            </span>
+          )}
+        </Link>
+
+        {!isCollapsed && (
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            title="Collapse Sidebar"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 dark:hover:text-slate-300 transition-colors"
+          >
+            <PanelLeftClose className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
       {/* Nav links */}
-      <div className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
-        <div className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-          Main Navigation
-        </div>
+      <div className={cn("flex-1 py-4 space-y-1 overflow-y-auto", isCollapsed ? "px-2" : "px-3")}>
+        {!isCollapsed && (
+          <div className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            Main Navigation
+          </div>
+        )}
         {navigation.map((item) => {
           const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
           const Icon = item.icon;
@@ -57,32 +85,49 @@ export function Sidebar() {
             <Link
               key={item.name}
               href={item.href}
+              title={isCollapsed ? item.name : undefined}
               className={cn(
-                "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all",
+                "flex items-center rounded-lg text-sm font-medium transition-all group relative",
+                isCollapsed
+                  ? "justify-center h-10 w-full"
+                  : "gap-3 px-3 py-2",
                 isActive
                   ? "bg-blue-600 text-white shadow-sm shadow-blue-500/30"
                   : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
               )}
             >
-              <Icon className={cn("h-4 w-4 shrink-0", isActive ? "text-white" : "text-slate-500")} />
-              <span>{item.name}</span>
+              <Icon
+                className={cn(
+                  "h-4 w-4 shrink-0 transition-transform",
+                  isActive ? "text-white" : "text-slate-500 group-hover:text-slate-900 dark:group-hover:text-slate-200"
+                )}
+              />
+              {!isCollapsed && <span className="truncate">{item.name}</span>}
+
+              {/* Floating Tooltip in Collapsed Mode */}
+              {isCollapsed && (
+                <span className="absolute left-full ml-3 px-2 py-1 bg-slate-900 text-white text-xs rounded shadow-lg whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50">
+                  {item.name}
+                </span>
+              )}
             </Link>
           );
         })}
       </div>
 
-      {/* Deterministic Architecture Badge */}
-      <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 m-3 rounded-xl border">
-        <div className="flex items-center gap-2 mb-1.5">
-          <div className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-xs font-semibold text-slate-900 dark:text-slate-200">
-            Engine Mode
-          </span>
+      {/* Bottom Collapsed Toggle Button */}
+      {isCollapsed && (
+        <div className="p-2 border-t border-slate-200 dark:border-slate-800 flex justify-center">
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            title="Expand Sidebar"
+            className="p-2 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 dark:hover:text-slate-300 transition-colors"
+          >
+            <PanelLeft className="h-4 w-4" />
+          </button>
         </div>
-        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-          Deterministic code-first scraping. Zero mandatory external AI dependencies.
-        </p>
-      </div>
+      )}
     </aside>
   );
 }

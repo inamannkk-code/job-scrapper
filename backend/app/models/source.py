@@ -1,7 +1,7 @@
 import datetime
 from enum import Enum
 from typing import List, Optional
-from sqlalchemy import Boolean, DateTime, Float, Integer, String, JSON, Enum as SAEnum
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, JSON, Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
@@ -60,6 +60,11 @@ class Source(Base):
     health_status: Mapped[HealthStatus] = mapped_column(
         SAEnum(HealthStatus, native_enum=False), default=HealthStatus.HEALTHY, nullable=False
     )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), default="00000000-0000-0000-0000-000000000001", nullable=False, index=True
+    )
+    domain: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, index=True)
+    favicon_url: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
     last_run_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True),
@@ -68,5 +73,6 @@ class Source(Base):
     )
 
     # Relationships
+    workspace = relationship("Workspace", back_populates="sources")
     job_sources: Mapped[List["JobSource"]] = relationship("JobSource", back_populates="source", cascade="all, delete-orphan")
     scrape_runs: Mapped[List["ScrapeRun"]] = relationship("ScrapeRun", back_populates="source", cascade="all, delete-orphan")

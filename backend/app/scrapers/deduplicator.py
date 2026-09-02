@@ -6,6 +6,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.job import ExperienceLevel, Job, JobStatus, RemoteType
 from app.models.job_source import JobSource
+from app.models.source import Source
 from app.scrapers.base import ExtractedJob
 from app.scrapers.normalizer import (
     normalize_employment_type,
@@ -14,6 +15,7 @@ from app.scrapers.normalizer import (
     normalize_remote_type,
     normalize_salary,
 )
+from app.services.smart_router import SmartRouterService
 
 
 def compute_dedup_hash(company: str, title: str, location: Optional[str]) -> str:
@@ -48,7 +50,7 @@ async def upsert_canonical_job(
     extracted: ExtractedJob,
 ) -> Tuple[Job, bool]:
     """
-    Strict Multi-Layer Deduplication Engine:
+    Strict Multi-Layer Deduplication Engine with Workspace & Source Attribution:
     
     Layer 1: Check JobSource table by source_url or external_job_id.
     Layer 2: Check Job table by deterministic dedup_hash.
@@ -59,14 +61,22 @@ async def upsert_canonical_job(
       - Add or update the link in job_sources.
       - Return (job, is_new=False).
       
-    If New Position:
-      - Normalize fields (location hierarchy, compensation, remote type, experience level).
-      - Insert canonical Job with status UNVIEWED.
-      - Insert linked JobSource.
-      - Return (new_job, is_new=True).
+    If Not Found:
+      - Normalize salary, remote status, location, experience.
+      - Create canonical Job record with hiring_company, source attribution, and workspace_id.
+      - Apply Smart Ingestion Rules (auto-routing).
+      - Return (job, is_new=True).
     """
-    dedup_hash = compute_dedup_hash(extracted.company, extracted.title, extracted.location)
     now = datetime.datetime.now(datetime.timezone.utc)
+    dedup_hash = compute_dedup_hash(extracted.company, extracted.title, extracted.location)
+
+    # Fetch Source for attribution and workspace isolation
+    source_res = await db.execute(select(Source).where(Source.id == source_id))
+    source = source_res.scalar_one_or_none()
+    workspace_id = source.workspace_id if source else "00000000-0000-0000-0000-000000000001"
+    source_name_cached = (source.custom_name or source.name) if source else None
+    source_url = source.url if source else None
+
     existing_job: Optional[Job] = None
 
     # Layer 1: Check by direct source URL or external job ID
@@ -93,8 +103,16 @@ async def upsert_canonical_job(
 
     # --- Case A: Duplicate Position Found ---
     if existing_job:
-        # Touch last_updated_at
         existing_job.last_updated_at = now
+
+        # Update attribution if missing
+        if not existing_job.source_id:
+            existing_job.source_id = source_id
+            existing_job.source_name_cached = source_name_cached
+            existing_job.source_url = source_url
+
+        if not existing_job.hiring_company:
+            existing_job.hiring_company = extracted.company
 
         # Enrich description and compensation if missing or higher confidence
         if extracted.description_markdown and (not existing_job.description_markdown or extracted.confidence_score >= existing_job.confidence_score):
@@ -148,8 +166,13 @@ async def upsert_canonical_job(
         sal_curr = sal_curr or parsed_curr
 
     new_job = Job(
+        workspace_id=workspace_id,
         title=extracted.title,
+        hiring_company=extracted.company,
         company=extracted.company,
+        source_id=source_id,
+        source_name_cached=source_name_cached,
+        source_url=source_url,
         location=extracted.location,
         country=extracted.country or country,
         state=extracted.state or state,
@@ -163,7 +186,7 @@ async def upsert_canonical_job(
         salary_raw=sal_raw,
         description_markdown=extracted.description_markdown,
         apply_url=extracted.apply_url,
-        status=JobStatus.UNVIEWED,
+        status=JobStatus.INBOX,
         is_ai_enriched=False,
         confidence_score=extracted.confidence_score,
         dedup_hash=dedup_hash,
@@ -182,5 +205,24 @@ async def upsert_canonical_job(
         detected_at=now,
     )
     db.add(new_js)
+
+    # Post-scraper hook: Smart Ingestion Auto-Routing
+    try:
+        await SmartRouterService.evaluate_and_route_job(
+            db=db,
+            workspace_id=workspace_id,
+            job_id=new_job.id,
+            job_data={
+                "title": new_job.title,
+                "hiring_company": new_job.hiring_company,
+                "company": new_job.company,
+                "source_id": new_job.source_id,
+                "location": new_job.location,
+                "salary_min": new_job.salary_min,
+                "remote_type": new_job.remote_type.value if hasattr(new_job.remote_type, "value") else str(new_job.remote_type),
+            },
+        )
+    except Exception:
+        pass
 
     return new_job, True

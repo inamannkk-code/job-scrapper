@@ -494,25 +494,44 @@ class GenericHeuristicScraper(BaseScraper):
 
         return results[:200]
 
-    async def handle_infinite_scroll(self, page, max_scrolls: int = 25, settle_timeout_ms: int = 1500):
+    async def handle_infinite_scroll(self, page, max_scrolls: int = 30, settle_timeout_ms: int = 1500):
+        """
+        Autonomous incremental infinite scroll:
+        Scrolls down incrementally by 1000px, verifying scrollHeight growth.
+        Terminates if height remains unchanged across 3 consecutive retries with jitter delay.
+        """
         no_change_count = 0
         last_height = await page.evaluate("() => document.body.scrollHeight")
 
         for _ in range(max_scrolls):
-            await page.evaluate("() => window.scrollTo(0, document.body.scrollHeight)")
+            # Incremental 1000px scroll
+            await page.evaluate("() => window.scrollBy(0, 1000)")
             jitter = random.uniform(settle_timeout_ms / 1000.0, (settle_timeout_ms + 1000) / 1000.0)
             await asyncio.sleep(jitter)
 
             new_height = await page.evaluate("() => document.body.scrollHeight")
-            if new_height == last_height:
+            if new_height <= last_height:
                 no_change_count += 1
-                if no_change_count >= 2:
-                    break
+                if no_change_count >= 3:
+                    # Final scroll to bottom check
+                    await page.evaluate("() => window.scrollTo(0, document.body.scrollHeight)")
+                    await asyncio.sleep(1.5)
+                    final_height = await page.evaluate("() => document.body.scrollHeight")
+                    if final_height <= last_height:
+                        break
+                    last_height = final_height
+                    no_change_count = 0
             else:
                 no_change_count = 0
                 last_height = new_height
 
-    async def handle_load_more_clicks(self, page, max_clicks: int = 20):
+    async def handle_load_more_clicks(self, page, max_clicks: int = 25):
+        """
+        Interactive 'Load More' loop:
+        Scans the DOM for buttons or links matching common pagination/expansion patterns.
+        Repeatedly clicks the trigger, waiting for DOM mutations or network idle before checking for new cards.
+        Breaks after max iterations (25 clicks) or when the element disappears/disables.
+        """
         load_more_selectors = [
             'button:has-text("Load More")',
             'button:has-text("Load more")',
@@ -524,7 +543,11 @@ class GenericHeuristicScraper(BaseScraper):
             'button:has-text("See more jobs")',
             '[data-testid*="load-more"]',
             '[aria-label*="load more" i]',
-            'a:has-text("Load More")',
+            'button[class*="load-more" i]',
+            'a[class*="load-more" i]',
+            'a.next-page',
+            '.pagination-next',
+            'a[rel="next"]',
         ]
 
         clicks = 0
@@ -535,11 +558,15 @@ class GenericHeuristicScraper(BaseScraper):
                     button = page.locator(sel).first
                     if await button.is_visible() and await button.is_enabled():
                         await button.scroll_into_view_if_needed()
-                        await asyncio.sleep(0.5)
+                        await asyncio.sleep(0.6)
                         await button.click()
                         clicked_any = True
                         clicks += 1
-                        await asyncio.sleep(random.uniform(1.5, 3.0))
+                        # Wait for DOM mutation or network idle
+                        try:
+                            await page.wait_for_load_state("networkidle", timeout=3000)
+                        except Exception:
+                            await asyncio.sleep(random.uniform(1.2, 2.2))
                         break
                 except Exception:
                     continue
@@ -548,31 +575,59 @@ class GenericHeuristicScraper(BaseScraper):
                 break
 
     async def _scrape_with_playwright(self, url: str) -> str:
-        """Playwright headless browser execution with dynamic infinite scroll and pagination clicker."""
+        """
+        Production-grade Playwright crawler with:
+        1. Network Response Interception (Catches hidden JSON endpoints containing job listings).
+        2. Interactive 'Load More' Trigger Loop (up to 25 clicks).
+        3. Autonomous Incremental Infinite Scroll (1000px increments with 3-retry jitter).
+        """
         try:
             from playwright.async_api import async_playwright
             async with async_playwright() as p:
-                browser = await p.chromium.launch(headless=True)
+                browser = await p.chromium.launch(
+                    headless=True,
+                    args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
+                )
                 context = await browser.new_context(
                     user_agent=random.choice([
                         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
                         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
                     ]),
-                    viewport={"width": 1280, "height": 800},
+                    viewport={"width": 1440, "height": 900},
                 )
                 page = await context.new_page()
-                try:
-                    await page.goto(url, wait_until="domcontentloaded", timeout=25000)
+
+                # Network Interception & Hidden API Detection
+                intercepted_json_bodies: List[str] = []
+
+                async def on_response(response):
                     try:
-                        await page.wait_for_selector('a[href*="/job/"], a[href*="/jobs/"], .job-card, .job_card, article', timeout=8000)
+                        ct = response.headers.get("content-type", "")
+                        if "application/json" in ct.lower():
+                            r_url = response.url.lower()
+                            if any(k in r_url for k in ["job", "career", "position", "opening", "vacancy", "search", "list", "query"]):
+                                body = await response.text()
+                                if len(body) > 100:
+                                    intercepted_json_bodies.append(body)
+                    except Exception:
+                        pass
+
+                page.on("response", on_response)
+
+                try:
+                    await page.goto(url, wait_until="domcontentloaded", timeout=28000)
+                    try:
+                        await page.wait_for_selector('a[href*="/job/"], a[href*="/jobs/"], .job-card, .job_card, article', timeout=7000)
                     except Exception:
                         pass
                 except Exception:
                     pass
 
                 await asyncio.sleep(1.5)
-                await self.handle_load_more_clicks(page, max_clicks=10)
-                await self.handle_infinite_scroll(page, max_scrolls=15, settle_timeout_ms=1200)
+                # 1. Expand content via Load More clicks
+                await self.handle_load_more_clicks(page, max_clicks=25)
+                # 2. Expand content via incremental infinite scroll
+                await self.handle_infinite_scroll(page, max_scrolls=30, settle_timeout_ms=1200)
 
                 content = await page.content()
                 await browser.close()

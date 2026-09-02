@@ -27,11 +27,16 @@ class RemoteType(str, Enum):
 
 
 class JobStatus(str, Enum):
+    INBOX = "INBOX"
+    SHORTLISTED = "SHORTLISTED"
+    IN_REVIEW = "IN_REVIEW"
+    APPLIED = "APPLIED"
+    ARCHIVED = "ARCHIVED"
+    NOT_RELEVANT = "NOT_RELEVANT"
+    TRASH = "TRASH"
+    FAVORITE = "FAVORITE"
     UNVIEWED = "UNVIEWED"
     VIEWED = "VIEWED"
-    NOT_RELEVANT = "NOT_RELEVANT"
-    FAVORITE = "FAVORITE"
-    TRASH = "TRASH"
 
 
 class EmploymentType(str, Enum):
@@ -56,8 +61,23 @@ class Job(Base):
     __tablename__ = "jobs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True, autoincrement=True)
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), default="00000000-0000-0000-0000-000000000001", nullable=False, index=True
+    )
+    
     title: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    # Hiring Company (employer offering the role)
+    hiring_company: Mapped[Optional[str]] = mapped_column(String(255), index=True, nullable=True)
     company: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+
+    # Origin Website Attribution
+    source_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("sources.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    source_name_cached: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, index=True)
+    source_url: Mapped[Optional[str]] = mapped_column(String(2048), nullable=True)
+    apply_url: Mapped[str] = mapped_column(String(2048), nullable=False)
+
     location: Mapped[Optional[str]] = mapped_column(String(255), index=True, nullable=True)
     country: Mapped[Optional[str]] = mapped_column(String(100), index=True, nullable=True)
     state: Mapped[Optional[str]] = mapped_column(String(100), index=True, nullable=True)
@@ -86,10 +106,9 @@ class Job(Base):
     )
 
     description_markdown: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    apply_url: Mapped[str] = mapped_column(String(2048), nullable=False)
     
     status: Mapped[JobStatus] = mapped_column(
-        SAEnum(JobStatus, native_enum=False), default=JobStatus.UNVIEWED, index=True, nullable=False
+        SAEnum(JobStatus, native_enum=False), default=JobStatus.INBOX, index=True, nullable=False
     )
     
     is_ai_enriched: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -111,12 +130,20 @@ class Job(Base):
     )
 
     # Relationships
+    workspace = relationship("Workspace", back_populates="jobs")
+    source = relationship("Source")
     category: Mapped[Optional["Category"]] = relationship("Category", back_populates="jobs", foreign_keys=[category_id])
     subcategory: Mapped[Optional["Subcategory"]] = relationship("Subcategory", back_populates="jobs", foreign_keys=[subcategory_id])
     folders: Mapped[List["Folder"]] = relationship("Folder", secondary=job_folders, back_populates="jobs")
     tags: Mapped[List["Tag"]] = relationship("Tag", secondary=job_tags, back_populates="jobs")
     job_sources: Mapped[List["JobSource"]] = relationship("JobSource", back_populates="job", cascade="all, delete-orphan")
 
+    @property
+    def source_name(self) -> Optional[str]:
+        return self.source_name_cached or (self.source.custom_name or self.source.name if self.source else None)
+
 
 # Composite search index
 Index("ix_jobs_title_company_location", Job.title, Job.company, Job.location)
+Index("ix_jobs_workspace_source", Job.workspace_id, Job.source_id)
+Index("ix_jobs_workspace_status", Job.workspace_id, Job.status)
