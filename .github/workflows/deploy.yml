@@ -1,0 +1,130 @@
+name: Production Deployment to Azure VPS
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production_deployment
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to Production VPS
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: 1. Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: 2. Configure SSH Key
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.AZURE_VM_SSH_KEY }}
+
+      - name: 3. Configure Pinned Known Hosts
+        env:
+          KNOWN_HOSTS_DATA: ${{ secrets.AZURE_VM_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          echo "$KNOWN_HOSTS_DATA" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: 4. Deploy & Run Health Checks on VPS
+        env:
+          VM_HOST: ${{ secrets.AZURE_VM_HOST }}
+          VM_USER: ${{ secrets.AZURE_VM_USER }}
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: |
+          echo "=== Connecting to VPS with Strict Host Key Verification ==="
+          ssh -o StrictHostKeyChecking=yes "$VM_USER@$VM_HOST" bash -s -- "$EXPECTED_COMMIT" << 'DEPLOY_EOF'
+            set -e
+
+            EXPECTED_COMMIT="$1"
+            if [ -z "$EXPECTED_COMMIT" ]; then
+              echo "Error: Expected commit SHA was not passed to the deployment script."
+              exit 1
+            fi
+
+            # 1. Locate application directory on VPS
+            if [ -d "$HOME/job-scrapper" ]; then
+              cd "$HOME/job-scrapper"
+            elif [ -d "/opt/job-scrapper" ]; then
+              cd "/opt/job-scrapper"
+            else
+              echo "Error: Application directory not found in ~/job-scrapper or /opt/job-scrapper."
+              exit 1
+            fi
+
+            echo "=== 2. Checking Working Tree Cleanliness on VPS ==="
+            if [ -n "$(git status --porcelain)" ]; then
+              echo "Error: Production server working tree has uncommitted local modifications. Aborting deployment for safety."
+              git status --short
+              exit 1
+            fi
+
+            echo "=== 3. Fast-Forwarding to Target Commit ($EXPECTED_COMMIT) ==="
+            git fetch origin main
+            git checkout main
+            git pull --ff-only origin main
+
+            SERVER_HEAD=$(git rev-parse HEAD)
+            echo "Current Server HEAD: $SERVER_HEAD"
+            if [ "$SERVER_HEAD" != "$EXPECTED_COMMIT" ]; then
+              echo "Error: Production HEAD does not match expected GitHub commit."
+              echo "Expected: $EXPECTED_COMMIT"
+              echo "Actual:   $SERVER_HEAD"
+              exit 1
+            fi
+            echo "Commit verification PASSED: Server is at $SERVER_HEAD."
+
+            echo "=== 4. Rebuilding Application Containers ==="
+            docker compose -f docker-compose.prod.yml build
+
+            echo "=== 5. Starting Updated Production Services ==="
+            # Persistent volumes (postgres_data, redis_data, exports_storage) are preserved
+            docker compose -f docker-compose.prod.yml up -d
+
+            echo "=== 6. Waiting for Services to Initialize ==="
+            sleep 10
+
+            echo "=== 7. Verifying Container Status ==="
+            docker compose -f docker-compose.prod.yml ps
+
+            echo "=== 8. Running Production Health Checks ==="
+            # Backend API health check
+            echo "Checking Backend API (/api/v1/health)..."
+            API_HEALTH=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/api/v1/health || true)
+            if [ "$API_HEALTH" != "200" ]; then
+              echo "Error: Backend API health check failed with HTTP status $API_HEALTH."
+              docker compose -f docker-compose.prod.yml logs backend --tail=30
+              exit 1
+            fi
+            echo "Backend API is Healthy (HTTP 200)."
+
+            # Frontend health check
+            echo "Checking Frontend Web UI..."
+            WEB_HEALTH=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3000 || true)
+            if [ "$WEB_HEALTH" != "200" ] && [ "$WEB_HEALTH" != "308" ] && [ "$WEB_HEALTH" != "307" ]; then
+              echo "Error: Frontend health check failed with HTTP status $WEB_HEALTH."
+              docker compose -f docker-compose.prod.yml logs frontend --tail=30
+              exit 1
+            fi
+            echo "Frontend Web UI is Healthy."
+
+            # Redis cache and Celery broker check
+            echo "Checking Redis Broker..."
+            docker compose -f docker-compose.prod.yml exec -T redis redis-cli ping | grep -q "PONG" || {
+              echo "Error: Redis ping failed."
+              exit 1
+            }
+            echo "Redis Broker is Healthy (PONG)."
+
+            echo "=== Production Deployment Successfully Completed ==="
+          DEPLOY_EOF
