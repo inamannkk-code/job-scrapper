@@ -492,7 +492,95 @@ class GenericHeuristicScraper(BaseScraper):
                 extracted_metadata={"strategy": "adaptive_dom_heuristic"}
             ))
 
+        if not results:
+            single = self._extract_single_job_from_page(soup, url, default_company)
+            if single:
+                results.append(single)
+
         return results[:200]
+
+    def _extract_single_job_from_page(self, soup: BeautifulSoup, url: str, default_company: str) -> Optional[ExtractedJob]:
+        """Extracts job attributes if the current page is directly a single job posting detail page."""
+        title = ""
+        title_el = soup.select_one("h1.job-title, h1.job_title, h1.entry-title, h1.title, h1, .job-title, .job_title")
+        if title_el:
+            title = title_el.get_text(strip=True)
+        if not title:
+            og_title = soup.find("meta", property="og:title") or soup.find("meta", attrs={"name": "twitter:title"})
+            if og_title and og_title.get("content"):
+                title = str(og_title["content"]).strip()
+
+        if not title or len(title) < 3 or any(b in title.lower() for b in ["careers", "search jobs", "404", "not found", "home", "privacy policy"]):
+            return None
+
+        company = default_company
+        og_site = soup.find("meta", property="og:site_name")
+        if og_site and og_site.get("content"):
+            company = str(og_site["content"]).strip()
+        else:
+            for el in soup.find_all(["li", "div", "p", "span"]):
+                txt = el.get_text(strip=True)
+                if re.match(r"^company\s*[:\-]?\s*", txt, re.I):
+                    cleaned = re.sub(r"^company\s*[:\-]?\s*", "", txt, flags=re.I).strip()
+                    if cleaned and len(cleaned) < 70 and not any(skip in cleaned.lower() for skip in ["phone", "culture", "laptop", "benefits", "overview", "provided"]):
+                        company = cleaned
+                        break
+
+        location = "Remote"
+        for el in soup.find_all(["li", "div", "p", "span"]):
+            txt = el.get_text(strip=True)
+            if re.match(r"^location\s*[:\-]?\s*", txt, re.I):
+                cleaned = re.sub(r"^location\s*[:\-]?\s*", "", txt, flags=re.I).strip()
+                if cleaned and len(cleaned) < 70:
+                    location = cleaned
+                    break
+
+        salary_raw = None
+        for el in soup.find_all(["li", "div", "p", "span"]):
+            txt = el.get_text(strip=True)
+            if re.match(r"^(salary|compensation|pay|rate)\s*[:\-]?\s*", txt, re.I):
+                cleaned = re.sub(r"^(salary|compensation|pay|rate)\s*[:\-]?\s*", "", txt, flags=re.I).strip()
+                if cleaned and len(cleaned) < 70 and any(sym in cleaned for sym in ["$", "€", "£", "₹", "CAD", "USD", "INR", "GBP", "EUR", "k", "K", "yr", "hr"]):
+                    salary_raw = cleaned
+                    break
+
+        sal_min, sal_max, sal_curr, _ = normalize_salary(salary_raw)
+
+        apply_url = url
+        for a in soup.find_all("a", href=True):
+            a_txt = a.get_text(strip=True).lower()
+            a_href = a["href"].strip()
+            if any(k in a_txt for k in ["apply", "submit application", "apply now"]) and a_href != "#" and not a_href.startswith("javascript:"):
+                apply_url = urljoin(url, a_href)
+                break
+
+        desc_el = soup.find(class_=re.compile(r"job[-_]description|description|entry[-_]content|job[-_]overview|job[-_]details", re.I)) or soup.find("article") or soup.find("main")
+        desc_md = clean_html_to_markdown(str(desc_el)) if desc_el else clean_html_to_markdown(str(soup.body))
+
+        if len(desc_md) < 50:
+            return None
+
+        country, state, city = normalize_location(location)
+
+        return ExtractedJob(
+            title=title,
+            company=company,
+            location=location,
+            country=country,
+            state=state,
+            city=city,
+            remote_type=normalize_remote_type(f"{title} {location}"),
+            employment_type=normalize_employment_type(title),
+            experience_level=normalize_experience_level(title),
+            salary_min=sal_min,
+            salary_max=sal_max,
+            salary_currency=sal_curr,
+            salary_raw=salary_raw,
+            description_markdown=desc_md,
+            apply_url=apply_url,
+            confidence_score=0.92,
+            extracted_metadata={"strategy": "single_page_heuristic"}
+        )
 
     async def handle_infinite_scroll(self, page, max_scrolls: int = 30, settle_timeout_ms: int = 1500):
         """
