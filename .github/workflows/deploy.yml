@@ -1,3 +1,4 @@
+```yaml
 name: Production Deployment to Azure VPS
 
 on:
@@ -36,95 +37,207 @@ jobs:
           echo "$KNOWN_HOSTS_DATA" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-      - name: 4. Deploy & Run Health Checks on VPS
+      - name: 4. Package Exact Commit
+        env:
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: |
+          echo "=== Packaging exact GitHub commit ==="
+          echo "Commit: $EXPECTED_COMMIT"
+
+          git archive \
+            --format=tar.gz \
+            --output=/tmp/job-scrapper-${EXPECTED_COMMIT}.tar.gz \
+            "$EXPECTED_COMMIT"
+
+          sha256sum /tmp/job-scrapper-${EXPECTED_COMMIT}.tar.gz
+
+      - name: 5. Transfer Release to VPS
+        env:
+          VM_HOST: ${{ secrets.AZURE_VM_HOST }}
+          VM_USER: ${{ secrets.AZURE_VM_USER }}
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: |
+          echo "=== Transferring release to VPS ==="
+
+          scp \
+            -o StrictHostKeyChecking=yes \
+            "/tmp/job-scrapper-${EXPECTED_COMMIT}.tar.gz" \
+            "$VM_USER@$VM_HOST:/tmp/job-scrapper-${EXPECTED_COMMIT}.tar.gz"
+
+      - name: 6. Deploy Release & Run Health Checks
         env:
           VM_HOST: ${{ secrets.AZURE_VM_HOST }}
           VM_USER: ${{ secrets.AZURE_VM_USER }}
           EXPECTED_COMMIT: ${{ github.sha }}
         run: |
           echo "=== Connecting to VPS with Strict Host Key Verification ==="
-          ssh -o StrictHostKeyChecking=yes "$VM_USER@$VM_HOST" bash -s -- "$EXPECTED_COMMIT" << 'DEPLOY_EOF'
+
+          ssh \
+            -o StrictHostKeyChecking=yes \
+            "$VM_USER@$VM_HOST" \
+            bash -s -- "$EXPECTED_COMMIT" << 'DEPLOY_EOF'
+
             set -e
 
             EXPECTED_COMMIT="$1"
+
             if [ -z "$EXPECTED_COMMIT" ]; then
-              echo "Error: Expected commit SHA was not passed to the deployment script."
+              echo "Error: Expected commit SHA was not passed."
               exit 1
             fi
 
-            # 1. Locate application directory on VPS
+            # Locate application directory
             if [ -d "$HOME/job-scrapper" ]; then
-              cd "$HOME/job-scrapper"
+              APP_DIR="$HOME/job-scrapper"
             elif [ -d "/opt/job-scrapper" ]; then
-              cd "/opt/job-scrapper"
+              APP_DIR="/opt/job-scrapper"
             else
-              echo "Error: Application directory not found in ~/job-scrapper or /opt/job-scrapper."
+              echo "Error: Application directory not found."
               exit 1
             fi
 
-            echo "=== 2. Checking Working Tree Cleanliness on VPS ==="
-            if [ -n "$(git status --porcelain)" ]; then
-              echo "Error: Production server working tree has uncommitted local modifications. Aborting deployment for safety."
-              git status --short
+            cd "$APP_DIR"
+
+            RELEASE="/tmp/job-scrapper-${EXPECTED_COMMIT}.tar.gz"
+            RELEASE_DIR="/tmp/job-scrapper-release-${EXPECTED_COMMIT}"
+
+            if [ ! -f "$RELEASE" ]; then
+              echo "Error: Release archive not found: $RELEASE"
               exit 1
             fi
 
-            echo "=== 3. Fast-Forwarding to Target Commit ($EXPECTED_COMMIT) ==="
-            git fetch origin main
-            git checkout main
-            git pull --ff-only origin main
+            echo "=== 1. Preparing Release ==="
 
-            SERVER_HEAD=$(git rev-parse HEAD)
-            echo "Current Server HEAD: $SERVER_HEAD"
-            if [ "$SERVER_HEAD" != "$EXPECTED_COMMIT" ]; then
-              echo "Error: Production HEAD does not match expected GitHub commit."
-              echo "Expected: $EXPECTED_COMMIT"
-              echo "Actual:   $SERVER_HEAD"
+            rm -rf "$RELEASE_DIR"
+            mkdir -p "$RELEASE_DIR"
+
+            tar -xzf "$RELEASE" -C "$RELEASE_DIR"
+
+            echo "=== 2. Verifying Release Contents ==="
+
+            if [ ! -f "$RELEASE_DIR/docker-compose.prod.yml" ]; then
+              echo "Error: docker-compose.prod.yml missing from release."
               exit 1
             fi
-            echo "Commit verification PASSED: Server is at $SERVER_HEAD."
 
-            echo "=== 4. Rebuilding Application Containers ==="
-            docker compose -f docker-compose.prod.yml build
+            echo "Release commit: $EXPECTED_COMMIT"
 
-            echo "=== 5. Starting Updated Production Services ==="
-            # Persistent volumes (postgres_data, redis_data, exports_storage) are preserved
-            docker compose -f docker-compose.prod.yml up -d
+            echo "=== 3. Preserving Production Environment ==="
 
-            echo "=== 6. Waiting for Services to Initialize ==="
+            if [ ! -f "$APP_DIR/.env.production" ]; then
+              echo "Error: $APP_DIR/.env.production does not exist."
+              exit 1
+            fi
+
+            cp "$APP_DIR/.env.production" \
+               "$RELEASE_DIR/.env.production"
+
+            echo ".env.production preserved."
+
+            echo "=== 4. Replacing Application Source ==="
+
+            # Preserve the existing Git metadata and production environment.
+            # Only tracked application source is replaced.
+            find "$APP_DIR" -mindepth 1 -maxdepth 1 \
+              ! -name ".git" \
+              ! -name ".env.production" \
+              -exec rm -rf {} +
+
+            cp -a "$RELEASE_DIR"/. "$APP_DIR"/
+
+            cd "$APP_DIR"
+
+            echo "=== 5. Verifying Production Configuration ==="
+
+            grep -n \
+              'BACKEND_HOST_PORT:-8010' \
+              docker-compose.prod.yml
+
+            grep -n \
+              'FRONTEND_HOST_PORT:-3010' \
+              docker-compose.prod.yml
+
+            echo "=== 6. Rebuilding Application Containers ==="
+
+            docker compose \
+              -f docker-compose.prod.yml \
+              build
+
+            echo "=== 7. Starting Updated Production Services ==="
+
+            docker compose \
+              -f docker-compose.prod.yml \
+              up -d
+
+            echo "=== 8. Waiting for Services to Initialize ==="
+
             sleep 10
 
-            echo "=== 7. Verifying Container Status ==="
-            docker compose -f docker-compose.prod.yml ps
+            echo "=== 9. Verifying Container Status ==="
 
-            echo "=== 8. Running Production Health Checks ==="
-            # Backend API health check
-            echo "Checking Backend API (/api/v1/health)..."
-            API_HEALTH=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8010/api/v1/health || true)
+            docker compose \
+              -f docker-compose.prod.yml \
+              ps
+
+            echo "=== 10. Running Production Health Checks ==="
+
+            echo "Checking Backend API..."
+
+            API_HEALTH=$(curl \
+              -s \
+              -o /dev/null \
+              -w "%{http_code}" \
+              http://127.0.0.1:8010/api/v1/health || true)
+
             if [ "$API_HEALTH" != "200" ]; then
-              echo "Error: Backend API health check failed with HTTP status $API_HEALTH."
-              docker compose -f docker-compose.prod.yml logs backend --tail=30
+              echo "Error: Backend API health check failed: HTTP $API_HEALTH"
+              docker compose \
+                -f docker-compose.prod.yml \
+                logs backend \
+                --tail=30
               exit 1
             fi
+
             echo "Backend API is Healthy (HTTP 200)."
 
-            # Frontend health check
             echo "Checking Frontend Web UI..."
-            WEB_HEALTH=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3010 || true)
-            if [ "$WEB_HEALTH" != "200" ] && [ "$WEB_HEALTH" != "308" ] && [ "$WEB_HEALTH" != "307" ]; then
-              echo "Error: Frontend health check failed with HTTP status $WEB_HEALTH."
-              docker compose -f docker-compose.prod.yml logs frontend --tail=30
+
+            WEB_HEALTH=$(curl \
+              -s \
+              -o /dev/null \
+              -w "%{http_code}" \
+              http://127.0.0.1:3010 || true)
+
+            if [ "$WEB_HEALTH" != "200" ] &&
+               [ "$WEB_HEALTH" != "308" ] &&
+               [ "$WEB_HEALTH" != "307" ]; then
+              echo "Error: Frontend health check failed: HTTP $WEB_HEALTH"
+              docker compose \
+                -f docker-compose.prod.yml \
+                logs frontend \
+                --tail=30
               exit 1
             fi
+
             echo "Frontend Web UI is Healthy."
 
-            # Redis cache and Celery broker check
             echo "Checking Redis Broker..."
-            docker compose -f docker-compose.prod.yml exec -T redis redis-cli ping | grep -q "PONG" || {
-              echo "Error: Redis ping failed."
-              exit 1
-            }
+
+            docker compose \
+              -f docker-compose.prod.yml \
+              exec -T redis redis-cli ping |
+              grep -q "PONG" || {
+                echo "Error: Redis ping failed."
+                exit 1
+              }
+
             echo "Redis Broker is Healthy (PONG)."
 
             echo "=== Production Deployment Successfully Completed ==="
+
+            # Cleanup release files
+            rm -rf "$RELEASE_DIR"
+            rm -f "$RELEASE"
+
           DEPLOY_EOF
+```
