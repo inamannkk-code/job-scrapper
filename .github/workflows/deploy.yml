@@ -150,12 +150,14 @@ jobs:
             echo "=== 6. Rebuilding Application Containers ==="
 
             docker compose \
+              --env-file .env.production \
               -f docker-compose.prod.yml \
               build
 
             echo "=== 7. Starting Updated Production Services ==="
 
             docker compose \
+              --env-file .env.production \
               -f docker-compose.prod.yml \
               up -d
 
@@ -166,6 +168,7 @@ jobs:
             echo "=== 9. Verifying Container Status ==="
 
             docker compose \
+              --env-file .env.production \
               -f docker-compose.prod.yml \
               ps
 
@@ -182,6 +185,7 @@ jobs:
             if [ "$API_HEALTH" != "200" ]; then
               echo "Error: Backend API health check failed: HTTP $API_HEALTH"
               docker compose \
+                --env-file .env.production \
                 -f docker-compose.prod.yml \
                 logs backend \
                 --tail=30
@@ -203,6 +207,7 @@ jobs:
                [ "$WEB_HEALTH" != "307" ]; then
               echo "Error: Frontend health check failed: HTTP $WEB_HEALTH"
               docker compose \
+                --env-file .env.production \
                 -f docker-compose.prod.yml \
                 logs frontend \
                 --tail=30
@@ -214,6 +219,7 @@ jobs:
             echo "Checking Redis Broker..."
 
             docker compose \
+              --env-file .env.production \
               -f docker-compose.prod.yml \
               exec -T redis redis-cli ping | \
               grep -q "PONG" || {
