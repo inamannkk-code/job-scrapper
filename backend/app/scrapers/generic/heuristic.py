@@ -513,11 +513,13 @@ class GenericHeuristicScraper(BaseScraper):
         if not title or len(title) < 3 or any(b in title.lower() for b in ["careers", "search jobs", "404", "not found", "home", "privacy policy"]):
             return None
 
-        company = default_company
-        og_site = soup.find("meta", property="og:site_name")
-        if og_site and og_site.get("content"):
-            company = str(og_site["content"]).strip()
-        else:
+        company = ""
+        comp_el = soup.find(class_=re.compile(r"company[-_]name|hiring[-_]company|employer[-_]name", re.I))
+        if comp_el:
+            txt = comp_el.get_text(strip=True)
+            company = re.sub(r"^company\s*[:\-]?\s*", "", txt, flags=re.I).strip()
+
+        if not company:
             for el in soup.find_all(["li", "div", "p", "span"]):
                 txt = el.get_text(strip=True)
                 if re.match(r"^company\s*[:\-]?\s*", txt, re.I):
@@ -525,6 +527,14 @@ class GenericHeuristicScraper(BaseScraper):
                     if cleaned and len(cleaned) < 70 and not any(skip in cleaned.lower() for skip in ["phone", "culture", "laptop", "benefits", "overview", "provided"]):
                         company = cleaned
                         break
+
+        if not company:
+            og_site = soup.find("meta", property="og:site_name")
+            if og_site and og_site.get("content"):
+                company = str(og_site["content"]).strip()
+
+        if not company:
+            company = default_company
 
         location = "Remote"
         for el in soup.find_all(["li", "div", "p", "span"]):

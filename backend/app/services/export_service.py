@@ -71,17 +71,25 @@ class ExportService:
 
     @classmethod
     def _extract_job_data(cls, job: Job) -> Dict[str, Any]:
-        category_name = job.category.name if job.category else ""
-        if job.subcategory:
-            category_name = f"{category_name} -> {job.subcategory.name}" if category_name else job.subcategory.name
+        category_name = ""
+        if "category" in job.__dict__ and job.category:
+            category_name = job.category.name
+            if "subcategory" in job.__dict__ and job.subcategory:
+                category_name = f"{category_name} -> {job.subcategory.name}"
 
-        folders_str = " | ".join([f.name for f in job.folders]) if job.folders else ""
-        tags_str = " | ".join([t.name for t in job.tags]) if job.tags else ""
+        folders_str = ""
+        if "folders" in job.__dict__ and job.folders:
+            folders_str = " | ".join([f.name for f in job.folders if hasattr(f, "name")])
+
+        tags_str = ""
+        if "tags" in job.__dict__ and job.tags:
+            tags_str = " | ".join([t.name for t in job.tags if hasattr(t, "name")])
+
         first_seen = job.first_seen_at.strftime("%Y-%m-%d %H:%M") if job.first_seen_at else ""
 
         hiring_comp = job.hiring_company or job.company
-        source_name = job.source_name or job.source_name_cached or (job.source.name if job.source else "Direct Web")
-        source_url = job.source_url or (job.source.url if job.source else "")
+        source_name = job.source_name_cached or ("source" in job.__dict__ and job.source and job.source.name) or "Direct Web"
+        source_url = job.source_url or ("source" in job.__dict__ and job.source and job.source.url) or ""
 
         return {
             "id": job.id,
