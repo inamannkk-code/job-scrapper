@@ -180,7 +180,7 @@ jobs:
               -s \
               -o /dev/null \
               -w "%{http_code}" \
-              http://127.0.0.1:8010/api/v1/health || true)
+              http://127.0.0.1:8010/health || true)
 
             if [ "$API_HEALTH" != "200" ]; then
               echo "Error: Backend API health check failed: HTTP $API_HEALTH"
