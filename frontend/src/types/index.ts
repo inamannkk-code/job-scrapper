@@ -1,6 +1,18 @@
 export type ScraperType = "ATS" | "GENERIC";
 
-export type ATSType = "GREENHOUSE" | "LEVER" | "ASHBY" | "WORKDAY" | "GENERIC" | "UNKNOWN";
+export type ATSType =
+  | "GREENHOUSE"
+  | "LEVER"
+  | "ASHBY"
+  | "WORKDAY"
+  | "ULTIPRO"
+  | "PAYCOM"
+  | "DARWINBOX"
+  | "SMARTRECRUITERS"
+  | "WORKABLE"
+  | "BAMBOOHR"
+  | "GENERIC"
+  | "UNKNOWN";
 
 export type HealthStatus = "HEALTHY" | "WARNING" | "ERROR" | "PAUSED";
 

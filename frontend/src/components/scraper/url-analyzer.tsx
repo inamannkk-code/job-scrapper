@@ -14,11 +14,11 @@ import {
   Clock,
   Layers,
   ArrowRight,
-  ShieldAlert,
+  ShieldCheck,
   Loader2,
-  Tag as TagIcon,
-  Key,
-  Settings as SettingsIcon,
+  Filter,
+  Check,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,10 +38,15 @@ import { AnalyzeResponse, LiveProgress } from "@/types";
 const PRESET_CATEGORIES = [
   "Tax",
   "Accounting",
+  "Audit",
   "Finance",
   "Engineering",
   "Operations",
+  "HR",
   "Legal",
+  "Sales",
+  "Marketing",
+  "IT",
 ];
 
 export function URLAnalyzer() {
@@ -49,6 +54,8 @@ export function URLAnalyzer() {
   const [url, setUrl] = useState("");
   const [customName, setCustomName] = useState("");
   const [selectedCategories, setSelectedCategories] = useState<string[]>(["Tax", "Accounting", "Finance"]);
+  const [includeKeywords, setIncludeKeywords] = useState("");
+  const [excludeKeywords, setExcludeKeywords] = useState("");
   const [isAiEnabled, setIsAiEnabled] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,45 +63,60 @@ export function URLAnalyzer() {
   const [savingSource, setSavingSource] = useState(false);
   const [cronSchedule, setCronSchedule] = useState("0 */6 * * *"); // default every 6 hours
 
-  // AI Configuration State
-  const [showAiConfig, setShowAiConfig] = useState(false);
-  const [aiProvider, setAiProvider] = useState<"gemini" | "openai">("gemini");
-  const [geminiKey, setGeminiKey] = useState("");
-  const [openaiKey, setOpenaiKey] = useState("");
-  const [aiSaved, setAiSaved] = useState(false);
-  const [aiConfigured, setAiConfigured] = useState(false);
-
   // Live Scraping Progress Telemetry
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [liveProgress, setLiveProgress] = useState<LiveProgress | null>(null);
   const [scrapeSuccess, setScrapeSuccess] = useState(false);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
+  // Poll live progress when a scrape is active
   useEffect(() => {
-    // Load initial AI settings
-    api.getAiSettings()
-      .then((res) => {
-        setAiConfigured(res.is_available);
-        setAiProvider(res.active_provider === "openai" ? "openai" : "gemini");
-      })
-      .catch(() => {});
-  }, []);
+    if (!activeRunId) return;
 
-  const handleSaveAiSettings = async () => {
+    const poll = async () => {
+      try {
+        const prog = await api.getLiveProgress(activeRunId);
+        setLiveProgress(prog);
+
+        if (prog.status === "COMPLETED" || prog.status === "FAILED") {
+          if (timerRef.current) clearInterval(timerRef.current);
+          setActiveRunId(null);
+          if (prog.status === "COMPLETED") {
+            setScrapeSuccess(true);
+          }
+        }
+      } catch (err) {
+        console.error("Failed to poll live progress", err);
+      }
+    };
+
+    poll();
+    timerRef.current = setInterval(poll, 1500);
+
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [activeRunId]);
+
+  const handleAnalyze = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!url.trim()) return;
+
+    setLoading(true);
+    setError(null);
+    setResult(null);
+    setScrapeSuccess(false);
+
     try {
-      const res = await api.updateAiSettings({
-        provider: aiProvider,
-        gemini_api_key: geminiKey || undefined,
-        openai_api_key: openaiKey || undefined,
-      });
-      setAiConfigured(res.is_available);
-      setAiSaved(true);
-      setTimeout(() => {
-        setAiSaved(false);
-        setShowAiConfig(false);
-      }, 1500);
-    } catch (err) {
-      alert("Failed to save AI configuration.");
+      const data = await api.analyzeUrl(url.trim(), isAiEnabled);
+      setResult(data);
+      if (!customName.trim() && data.page_title) {
+        setCustomName(data.page_title.split("|")[0].split("-")[0].trim());
+      }
+    } catch (err: any) {
+      setError(err.message || "Failed to analyze website. Ensure the URL is valid and reachable.");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -104,499 +126,408 @@ export function URLAnalyzer() {
     );
   };
 
-  const handleAnalyze = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!url.trim()) return;
-
-    setLoading(true);
-    setError(null);
-    setResult(null);
-
-    try {
-      const data = await api.analyzeUrl(url.trim(), isAiEnabled);
-      setResult(data);
-      if (!customName) {
-        const derived =
-          data.page_title?.replace(/careers|jobs|–|-|at/gi, "").trim() ||
-          (data.ats_type !== "UNKNOWN" ? `${data.ats_type} Portal` : "Target Source");
-        setCustomName(derived);
-      }
-    } catch (err: any) {
-      setError(err.message || "Failed to analyze URL.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleSaveAndRun = async () => {
     if (!result) return;
     setSavingSource(true);
     setError(null);
-    setScrapeSuccess(false);
+
+    const incList = includeKeywords
+      .split(",")
+      .map((k) => k.trim())
+      .filter(Boolean);
+    const excList = excludeKeywords
+      .split(",")
+      .map((k) => k.trim())
+      .filter(Boolean);
 
     try {
-      const companyName =
-        customName.trim() ||
-        result.page_title?.replace(/careers|jobs|–|-|at/gi, "").trim() ||
-        (result.ats_type !== "UNKNOWN" ? result.ats_type : "Target Source");
-
-      const created = await api.createSource({
-        name: companyName,
-        custom_name: customName.trim() || companyName,
-        url: result.url,
+      const source = await api.createSource({
+        name: customName.trim() || result.page_title || url,
+        custom_name: customName.trim() || undefined,
+        url: url.trim(),
         scraper_type: result.scraper_type,
         ats_type: result.ats_type,
         target_categories: selectedCategories,
-        schedule_cron: cronSchedule || undefined,
+        target_keywords: {
+          include: incList,
+          exclude: excList,
+        },
+        schedule_cron: cronSchedule,
         is_ai_enabled: isAiEnabled,
-        rate_limit_delay_seconds: 2.0,
       });
 
-      // Trigger immediate scrape
-      const runRes = await api.triggerScrape(created.id);
-      setActiveRunId(String(created.id));
-
-      // Poll progress
-      startPollingProgress(String(created.id));
+      // Trigger immediate scrape run
+      const runRes = await api.triggerScrape(source.id);
+      setActiveRunId(runRes.message.includes("Run ID:") ? runRes.message.split("Run ID:")[1].trim() : "live");
     } catch (err: any) {
-      setError(err.message || "Failed to save source.");
+      setError(err.message || "Failed to register and launch scraper source.");
+    } finally {
       setSavingSource(false);
     }
   };
 
-  const startPollingProgress = (sourceId: string) => {
-    let elapsed = 0;
-    if (timerRef.current) clearInterval(timerRef.current);
-
-    timerRef.current = setInterval(async () => {
-      elapsed += 1;
-      try {
-        const active = await api.getActiveRuns();
-        const current = active.find((r) => String(r.source_id) === sourceId);
-        if (current) {
-          setLiveProgress(current);
-          if (current.status === "COMPLETED") {
-            if (timerRef.current) clearInterval(timerRef.current);
-            setSavingSource(false);
-            setScrapeSuccess(true);
-          }
-        } else if (elapsed > 4) {
-          if (timerRef.current) clearInterval(timerRef.current);
-          setSavingSource(false);
-          setScrapeSuccess(true);
-        }
-      } catch {
-        // Continue polling
-      }
-    }, 1000);
-  };
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, []);
-
-  const formatElapsed = (sec: number) => {
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
-  };
-
   return (
-    <div className="space-y-6">
-      {/* Input Card */}
-      <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-lg flex items-center gap-2">
-              <Globe className="h-5 w-5 text-blue-600" />
-              Source URL Inspector
-            </CardTitle>
+    <div className="space-y-6 max-w-5xl mx-auto">
+      {/* Header Banner */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
+            <Globe className="h-6 w-6 text-blue-600" />
+            Autonomous Source Analyzer & Crawler
+          </h2>
+          <p className="text-sm text-slate-500 mt-1">
+            Analyze any career page, custom portal, or ATS board. Extract sample jobs in Test Mode before importing.
+          </p>
+        </div>
+      </div>
+
+      {/* URL Input Form */}
+      <Card className="shadow-sm border-slate-200 dark:border-slate-800">
+        <CardContent className="pt-6 space-y-4">
+          <form onSubmit={handleAnalyze} className="flex gap-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
+              <Input
+                type="url"
+                required
+                placeholder="https://company.com/careers, boards.greenhouse.io/stripe, or portal URL..."
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                className="pl-9 h-11 text-sm bg-slate-50/50 dark:bg-slate-900/50"
+              />
+            </div>
             <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setShowAiConfig(!showAiConfig)}
-              className="text-xs h-8 gap-1.5"
+              type="submit"
+              disabled={loading || !url.trim()}
+              className="h-11 px-6 bg-blue-600 hover:bg-blue-700 text-white font-medium"
             >
-              <Key className="h-3.5 w-3.5 text-amber-500" />
-              {aiConfigured ? "AI API: Configured ✓" : "Configure AI API Key"}
+              {loading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Analyzing...
+                </>
+              ) : (
+                "Analyze Target"
+              )}
             </Button>
-          </div>
-          <CardDescription>
-            Enter the URL of any career portal or job board to inspect and extract listings.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {/* AI Configuration Panel */}
-          {showAiConfig && (
-            <div className="mb-5 p-4 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 space-y-3 animate-in fade-in duration-200">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
-                  <Sparkles className="h-4 w-4 text-amber-600" />
-                  AI Fallback & Extraction Provider Configuration
-                </span>
-                <Badge variant={aiConfigured ? "success" : "outline"} className="text-[10px]">
-                  {aiConfigured ? "Active" : "Not Set"}
-                </Badge>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300">AI Provider</label>
-                  <select
-                    value={aiProvider}
-                    onChange={(e) => setAiProvider(e.target.value as any)}
-                    className="w-full h-8 mt-1 px-2 text-xs rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
-                  >
-                    <option value="gemini">Google Gemini API (Recommended / High-Speed)</option>
-                    <option value="openai">OpenAI (GPT-4o / GPT-4o-mini)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300">
-                    {aiProvider === "gemini" ? "Google Gemini API Key" : "OpenAI API Key"}
-                  </label>
-                  <Input
-                    type="password"
-                    placeholder={aiProvider === "gemini" ? "AIzaSy..." : "sk-..."}
-                    value={aiProvider === "gemini" ? geminiKey : openaiKey}
-                    onChange={(e) =>
-                      aiProvider === "gemini" ? setGeminiKey(e.target.value) : setOpenaiKey(e.target.value)
-                    }
-                    className="h-8 mt-1 text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-1">
-                <p className="text-[11px] text-slate-500">
-                  Strictly opt-in. The engine defaults to deterministic heuristic parsing and only invokes AI for complex unstructured documents.
-                </p>
-                <Button
-                  size="sm"
-                  onClick={handleSaveAiSettings}
-                  className="h-8 text-xs bg-amber-600 hover:bg-amber-700 text-white"
-                >
-                  {aiSaved ? "Saved ✓" : "Save API Key"}
-                </Button>
-              </div>
-            </div>
-          )}
-
-          <form onSubmit={handleAnalyze} className="space-y-4">
-            <div className="flex gap-3">
-              <div className="relative flex-1">
-                <Input
-                  type="url"
-                  placeholder="https://example.com/careers"
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  className="h-11 text-sm pl-4 pr-10"
-                  required
-                />
-              </div>
-              <Button type="submit" disabled={loading} className="h-11 px-6 gap-2">
-                <Search className="h-4 w-4" />
-                {loading ? "Inspecting Target..." : "Analyze & Preview"}
-              </Button>
-            </div>
-
-            {/* Target Category Pre-Filters */}
-            <div className="pt-2">
-              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 mb-2">
-                <TagIcon className="h-3.5 w-3.5 text-blue-600" />
-                Target Job Categories (Pre-Filter Pipeline):
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {PRESET_CATEGORIES.map((cat) => {
-                  const isSelected = selectedCategories.includes(cat);
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => toggleCategory(cat)}
-                      className={`px-3 py-1 rounded-full text-xs font-medium transition-all ${
-                        isSelected
-                          ? "bg-blue-600 text-white shadow-sm"
-                          : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700"
-                      }`}
-                    >
-                      {cat} {isSelected && "✓"}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Options */}
-            <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isAiEnabled}
-                  onChange={(e) => setIsAiEnabled(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                />
-                <span className="flex items-center gap-1">
-                  <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                  Enable AI Fallback & Enrichment (Only for ambiguous structures)
-                </span>
-              </label>
-            </div>
           </form>
+
+          {/* AI Enhancement Master Toggle */}
+          <div className="flex items-center justify-between p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50">
+            <div className="flex items-center gap-2.5">
+              <Sparkles className={`h-4 w-4 ${isAiEnabled ? "text-amber-500" : "text-slate-400"}`} />
+              <div>
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  AI Enhancement
+                  <span className="text-[10px] font-normal px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                    Optional Helper
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {isAiEnabled
+                    ? "Normal extraction + AI fallback for complex unstructured fields (configured in Settings)."
+                    : "Normal deterministic scraper only. Zero external AI API calls."}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsAiEnabled(!isAiEnabled)}
+              className={`px-3 py-1 text-xs font-semibold rounded-full border transition-all ${
+                isAiEnabled
+                  ? "bg-amber-500 text-white border-amber-600 shadow-sm"
+                  : "bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700"
+              }`}
+            >
+              {isAiEnabled ? "AI ON" : "AI OFF"}
+            </button>
+          </div>
         </CardContent>
       </Card>
 
-      {/* Error Message */}
+      {/* Error Banner */}
       {error && (
-        <div className="p-4 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/50 flex items-start gap-3">
-          <AlertCircle className="h-5 w-5 text-red-600 mt-0.5" />
+        <div className="p-4 rounded-xl border border-red-200 bg-red-50 dark:bg-red-950/30 dark:border-red-800 text-red-700 dark:text-red-300 flex items-start gap-3 text-sm">
+          <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" />
           <div>
-            <h4 className="text-sm font-semibold text-red-900 dark:text-red-200">Analysis Error</h4>
-            <p className="text-sm text-red-700 dark:text-red-300 mt-0.5">{error}</p>
+            <div className="font-semibold">Analysis Failed</div>
+            <div className="text-xs mt-0.5">{error}</div>
           </div>
         </div>
       )}
 
-      {/* Live Scraping Progress Telemetry Banner */}
-      {savingSource && (
-        <Card className="border-blue-200 dark:border-blue-900 bg-blue-50/50 dark:bg-blue-950/20 shadow-md animate-in fade-in duration-300">
-          <CardContent className="p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Loader2 className="h-6 w-6 text-blue-600 animate-spin" />
-                <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                    Live Scraping in Progress
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    {liveProgress?.current_job_title || "Fetching postings and applying deduplication..."}
-                  </p>
-                </div>
-              </div>
-              <div className="text-right">
-                <Badge variant="outline" className="bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">
-                  Elapsed: {formatElapsed(liveProgress?.elapsed_seconds || 0)}
-                </Badge>
-              </div>
-            </div>
-
-            {/* Metrics Ticker */}
-            <div className="grid grid-cols-5 gap-3 pt-2">
-              <div className="p-2.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center">
-                <div className="text-xs text-slate-500 font-medium">Discovered</div>
-                <div className="text-lg font-bold text-slate-900 dark:text-white">
-                  {liveProgress?.jobs_discovered || 0}
-                </div>
-              </div>
-              <div className="p-2.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center">
-                <div className="text-xs text-slate-500 font-medium">Matching</div>
-                <div className="text-lg font-bold text-blue-600">
-                  {liveProgress?.jobs_matching || 0}
-                </div>
-              </div>
-              <div className="p-2.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center">
-                <div className="text-xs text-slate-500 font-medium">New Added</div>
-                <div className="text-lg font-bold text-emerald-600">
-                  {liveProgress?.jobs_new || 0}
-                </div>
-              </div>
-              <div className="p-2.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center">
-                <div className="text-xs text-slate-500 font-medium">Duplicates</div>
-                <div className="text-lg font-bold text-amber-600">
-                  {liveProgress?.jobs_duplicate || 0}
-                </div>
-              </div>
-              <div className="p-2.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center">
-                <div className="text-xs text-slate-500 font-medium">Errors</div>
-                <div className="text-lg font-bold text-red-600">
-                  {liveProgress?.errors_count || 0}
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Success Notification */}
-      {scrapeSuccess && (
-        <Card className="border-emerald-200 dark:border-emerald-900 bg-emerald-50/60 dark:bg-emerald-950/20 shadow-sm">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <CheckCircle2 className="h-6 w-6 text-emerald-600" />
-              <div>
-                <h4 className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
-                  Scrape Completed Successfully!
-                </h4>
-                <p className="text-xs text-emerald-700 dark:text-emerald-300 mt-0.5">
-                  The source has been added to your automated pipeline and jobs have been deduplicated into the database.
-                </p>
-              </div>
-            </div>
-            <Button onClick={() => router.push("/jobs")} className="bg-emerald-600 hover:bg-emerald-700 text-white gap-2">
-              View Ingested Jobs
-              <ArrowRight className="h-4 w-4" />
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Result Card */}
-      {result && !scrapeSuccess && (
+      {/* Analysis & Test Mode Preview Result */}
+      {result && (
         <div className="space-y-6 animate-in fade-in duration-300">
-          {/* Diagnostic Banner */}
-          <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
+          <Card className="border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+            <CardHeader className="bg-slate-50/50 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <CardTitle className="text-base font-bold text-slate-900 dark:text-white">
+                      {result.page_title || "Discovered Source Portal"}
+                    </CardTitle>
+                    <Badge
+                      variant={result.is_supported_ats ? "success" : "secondary"}
+                      className="text-xs"
+                    >
+                      {result.is_supported_ats ? `ATS: ${result.ats_type}` : `Engine: ${result.detected_strategy}`}
+                    </Badge>
+                  </div>
+                  <CardDescription className="text-xs mt-1 truncate max-w-xl">
+                    {result.url}
+                  </CardDescription>
+                </div>
+
                 <div className="flex items-center gap-2">
-                  <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                  <CardTitle className="text-base">Structure Detection & Scraper Validation</CardTitle>
+                  <div className="text-right">
+                    <div className="text-xs font-semibold text-slate-500">Extraction Quality</div>
+                    <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
+                      {Math.round(result.confidence_score * 100)}% Confidence
+                    </div>
+                  </div>
                 </div>
-                <Badge variant={result.is_supported_ats ? "default" : "secondary"}>
-                  {result.detected_strategy || (result.ats_type !== "UNKNOWN" ? `${result.ats_type} Engine` : "Generic Adaptive Parser")}
-                </Badge>
               </div>
             </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-4 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 text-sm">
-                <div>
-                  <span className="text-xs text-slate-500 font-medium">Detected ATS / Strategy</span>
-                  <div className="font-semibold text-slate-900 dark:text-white mt-0.5">
-                    {result.detected_strategy}
-                  </div>
-                </div>
-                <div>
-                  <span className="text-xs text-slate-500 font-medium">Confidence Score</span>
-                  <div className="font-semibold text-emerald-600 mt-0.5 flex items-center gap-1">
-                    {Math.round(result.confidence_score * 100)}%
-                    <span className="text-xs font-normal text-slate-400">
-                      {result.confidence_score >= 0.85 ? "High Accuracy" : "Heuristic"}
-                    </span>
-                  </div>
-                </div>
-                <div>
-                  <span className="text-xs text-slate-500 font-medium">Discovered Postings</span>
-                  <div className="font-semibold text-slate-900 dark:text-white mt-0.5">
-                    {result.discovered_jobs_count} jobs found
-                  </div>
-                </div>
-                <div>
-                  <span className="text-xs text-slate-500 font-medium">Page Title / Company</span>
-                  <div className="font-semibold text-slate-900 dark:text-white truncate mt-0.5">
-                    {result.page_title || "N/A"}
-                  </div>
-                </div>
-              </div>
 
-              {/* Source Configuration Form */}
-              <div className="mt-5 space-y-4 pt-4 border-t border-slate-200 dark:border-slate-800">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Custom Source Name
-                    </label>
-                    <Input
-                      type="text"
-                      placeholder="e.g. Zillion Solutions Career Portal"
-                      value={customName}
-                      onChange={(e) => setCustomName(e.target.value)}
-                      className="mt-1"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Automated Schedule (Cron Expression)
-                    </label>
-                    <Input
-                      type="text"
-                      placeholder="0 */6 * * * (Every 6 hours)"
-                      value={cronSchedule}
-                      onChange={(e) => setCronSchedule(e.target.value)}
-                      className="mt-1 font-mono text-xs"
-                    />
-                  </div>
+            <CardContent className="pt-6 space-y-6">
+              {/* Configuration Inputs */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1.5">
+                    Source Portal Display Name
+                  </label>
+                  <Input
+                    placeholder="e.g. Zillion Solutions Canada, Spotify Careers..."
+                    value={customName}
+                    onChange={(e) => setCustomName(e.target.value)}
+                    className="text-xs h-9"
+                  />
                 </div>
 
-                <div className="flex items-center justify-between pt-2">
-                  <div className="text-xs text-slate-500">
-                    Filtering for categories: <span className="font-semibold text-slate-700 dark:text-slate-300">{selectedCategories.join(", ") || "All Categories"}</span>
-                  </div>
-                  <Button
-                    onClick={handleSaveAndRun}
-                    disabled={savingSource}
-                    className="gap-2 bg-blue-600 hover:bg-blue-700 text-white"
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1.5">
+                    Automated Recurring Cron Schedule
+                  </label>
+                  <select
+                    value={cronSchedule}
+                    onChange={(e) => setCronSchedule(e.target.value)}
+                    className="w-full h-9 px-3 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md font-medium"
                   >
-                    {savingSource ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        Scraping & Ingesting...
-                      </>
-                    ) : (
-                      <>
-                        <Save className="h-4 w-4" />
-                        Save Source & Run Scraper Now
-                      </>
-                    )}
-                  </Button>
+                    <option value="0 */6 * * *">Every 6 Hours (Recommended)</option>
+                    <option value="0 */12 * * *">Every 12 Hours</option>
+                    <option value="0 0 * * *">Daily at Midnight</option>
+                    <option value="0 0 * * 0">Weekly</option>
+                  </select>
                 </div>
+              </div>
+
+              {/* Keyword Filters */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    Include Keywords (Comma separated)
+                  </label>
+                  <Input
+                    placeholder="e.g. tax, senior accountant, audit manager"
+                    value={includeKeywords}
+                    onChange={(e) => setIncludeKeywords(e.target.value)}
+                    className="text-xs h-8"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    Exclude Keywords (Comma separated)
+                  </label>
+                  <Input
+                    placeholder="e.g. intern, internship, volunteer"
+                    value={excludeKeywords}
+                    onChange={(e) => setExcludeKeywords(e.target.value)}
+                    className="text-xs h-8"
+                  />
+                </div>
+              </div>
+
+              {/* Target Categories */}
+              <div>
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-2">
+                  Target Job Categories to Ingest
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {PRESET_CATEGORIES.map((cat) => {
+                    const isSelected = selectedCategories.includes(cat);
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => toggleCategory(cat)}
+                        className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-all ${
+                          isSelected
+                            ? "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800"
+                            : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800"
+                        }`}
+                      >
+                        {isSelected && <Check className="inline-block w-3 h-3 mr-1" />}
+                        {cat}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Sample Extracted Jobs Preview Table */}
+              <div className="space-y-2 pt-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Test Mode Sample Preview ({result.sample_jobs.length} jobs detected)
+                  </span>
+                  <span className="text-[11px] text-slate-400">In-memory preview before saving</span>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 dark:border-slate-800 overflow-hidden">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-slate-50 dark:bg-slate-800/50 text-xs">
+                        <TableHead>Job Title</TableHead>
+                        <TableHead>Hiring Company</TableHead>
+                        <TableHead>Location</TableHead>
+                        <TableHead>Type</TableHead>
+                        <TableHead className="text-right">Apply Link</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {result.sample_jobs.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={5} className="text-center py-6 text-xs text-slate-500">
+                            No sample listings found. Target site may require customized keyword query.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        result.sample_jobs.slice(0, 5).map((job, idx) => (
+                          <TableRow key={idx} className="text-xs">
+                            <TableCell className="font-semibold text-slate-900 dark:text-slate-100">
+                              {job.title}
+                            </TableCell>
+                            <TableCell>{job.company}</TableCell>
+                            <TableCell>{job.location || "Remote"}</TableCell>
+                            <TableCell>
+                              <Badge variant="outline" className="text-[10px] py-0 px-1.5 font-normal">
+                                {job.remote_type}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <a
+                                href={job.apply_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 font-medium"
+                              >
+                                View <ExternalLink className="h-3 w-3" />
+                              </a>
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+                <Button
+                  variant="outline"
+                  onClick={() => setResult(null)}
+                  disabled={savingSource}
+                  className="text-xs h-9"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  onClick={handleSaveAndRun}
+                  disabled={savingSource || result.sample_jobs.length === 0}
+                  className="bg-blue-600 hover:bg-blue-700 text-white text-xs h-9 gap-1.5"
+                >
+                  {savingSource ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Registering & Launching...
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      Confirm & Start Full Ingestion
+                    </>
+                  )}
+                </Button>
               </div>
             </CardContent>
           </Card>
+        </div>
+      )}
 
-          {/* Sample Jobs Table Preview */}
-          <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center justify-between">
-                <span>Sample Extracted Jobs Preview ({result.sample_jobs.length} items)</span>
-                <span className="text-xs font-normal text-slate-500">
-                  High-fidelity direct extraction
-                </span>
+      {/* Live Scraping Progress Meter */}
+      {liveProgress && (
+        <Card className="border-blue-200 bg-blue-50/40 dark:bg-blue-950/20 dark:border-blue-800 shadow-sm animate-in fade-in duration-300">
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-sm font-bold text-blue-900 dark:text-blue-100 flex items-center gap-2">
+                <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                Live Ingestion in Progress...
               </CardTitle>
-            </CardHeader>
-            <CardContent className="p-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Job Title</TableHead>
-                    <TableHead>Company</TableHead>
-                    <TableHead>Location</TableHead>
-                    <TableHead>Remote Type</TableHead>
-                    <TableHead>Salary Raw</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {result.sample_jobs.map((job, idx) => (
-                    <TableRow key={idx}>
-                      <TableCell className="font-semibold text-slate-900 dark:text-white">
-                        {job.title}
-                      </TableCell>
-                      <TableCell>{job.company}</TableCell>
-                      <TableCell className="text-slate-500">{job.location || "Remote"}</TableCell>
-                      <TableCell>
-                        <Badge variant="outline">{job.remote_type || "UNKNOWN"}</Badge>
-                      </TableCell>
-                      <TableCell className="text-slate-500 font-mono text-xs">
-                        {job.salary_raw || "Not Listed"}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <a
-                          href={job.apply_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
-                        >
-                          Direct Apply <ExternalLink className="h-3 w-3" />
-                        </a>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+              <Badge variant="outline" className="text-xs font-mono">
+                {liveProgress.status}
+              </Badge>
+            </div>
+            <CardDescription className="text-xs text-slate-500">
+              Current parsing target: {liveProgress.current_job_title || "Traversing pages..."}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+              <div className="p-2.5 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800">
+                <div className="text-lg font-bold text-slate-900 dark:text-white">
+                  {liveProgress.pages_scanned}
+                </div>
+                <div className="text-[11px] text-slate-500 font-medium">Pages Scanned</div>
+              </div>
+              <div className="p-2.5 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800">
+                <div className="text-lg font-bold text-blue-600 dark:text-blue-400">
+                  {liveProgress.jobs_discovered}
+                </div>
+                <div className="text-[11px] text-slate-500 font-medium">Discovered</div>
+              </div>
+              <div className="p-2.5 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800">
+                <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400">
+                  {liveProgress.jobs_new}
+                </div>
+                <div className="text-[11px] text-slate-500 font-medium">New Jobs</div>
+              </div>
+              <div className="p-2.5 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800">
+                <div className="text-lg font-bold text-amber-600 dark:text-amber-400">
+                  {liveProgress.jobs_duplicate}
+                </div>
+                <div className="text-[11px] text-slate-500 font-medium">Duplicates Filtered</div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Completion Notification */}
+      {scrapeSuccess && (
+        <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30 dark:border-emerald-800 flex items-center justify-between text-emerald-800 dark:text-emerald-200 text-sm">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+            <span className="font-semibold">Scrape completed successfully! All jobs are normalized and deduplicated.</span>
+          </div>
+          <Button
+            size="sm"
+            onClick={() => router.push("/jobs")}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-8"
+          >
+            View Jobs Database →
+          </Button>
         </div>
       )}
     </div>

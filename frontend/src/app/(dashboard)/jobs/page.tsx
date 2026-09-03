@@ -141,6 +141,7 @@ export default function JobsPage() {
         onClearSelection={() => setSelectedIds([])}
         onActionComplete={loadJobs}
         folders={folders}
+        currentStatus={filters.status}
       />
     </div>
   );

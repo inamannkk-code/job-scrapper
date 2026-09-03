@@ -57,6 +57,15 @@ async def analyze_source_url(req: AnalyzeUrlRequest) -> Any:
         raise HTTPException(status_code=400, detail=f"Failed to analyze URL: {str(e)}")
 
 
+@router.post("/test-extraction", response_model=AnalyzeUrlResponse)
+async def test_extraction(req: AnalyzeUrlRequest) -> Any:
+    """
+    Test Mode: Runs in-memory extraction of target URL without saving to database.
+    Returns preview sample jobs, detected strategy, and calculated extraction quality score.
+    """
+    return await analyze_source_url(req)
+
+
 @router.get("/active-runs", response_model=List[Dict[str, Any]])
 async def get_active_scrape_runs() -> Any:
     """Returns currently active scraping tasks with real-time timers and telemetry counters."""

@@ -4,11 +4,12 @@ import json
 import time
 from typing import Any, Dict, Optional, Tuple
 from cryptography.fernet import Fernet
-import httpx
 from sqlalchemy import select
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.models.app_settings import AppSettings
+from app.core.ai_providers.factory import AIProviderFactory
+from app.core.ai_providers.base import BaseAIProvider
 
 DEFAULT_WORKSPACE_ID = "00000000-0000-0000-0000-000000000001"
 
@@ -94,6 +95,22 @@ class AIClientService:
         return bool(decrypted and decrypted.strip())
 
     @classmethod
+    async def get_active_provider(cls, workspace_id: Optional[str] = None) -> Optional[BaseAIProvider]:
+        """Returns the active configured BaseAIProvider or None if AI is disabled."""
+        app_set = await cls.get_settings_for_workspace(workspace_id)
+        if not app_set.ai_enabled:
+            return None
+        decrypted = decrypt_api_key(app_set.api_key_encrypted)
+        if not decrypted:
+            return None
+        return AIProviderFactory.create_provider(
+            provider_name=app_set.ai_provider,
+            api_key=decrypted,
+            model=app_set.selected_model,
+            base_url=app_set.api_base_url,
+        )
+
+    @classmethod
     async def test_connection(
         cls,
         provider: str,
@@ -109,65 +126,27 @@ class AIClientService:
             return {"valid": False, "error": "API Key cannot be empty.", "latency_ms": 0}
 
         cleaned_key = api_key.strip()
-        provider = provider.lower()
-        start = time.time()
+        provider_inst = AIProviderFactory.create_provider(
+            provider_name=provider,
+            api_key=cleaned_key,
+            model=model,
+            base_url=base_url,
+        )
 
-        try:
-            if provider == "gemini":
-                chosen_model = model or "gemini-1.5-flash"
-                endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{chosen_model}?key={cleaned_key}"
-                async with httpx.AsyncClient(timeout=10.0) as client:
-                    resp = await client.get(endpoint)
-                    latency = int((time.time() - start) * 1000)
-                    if resp.status_code == 200:
-                        return {
-                            "valid": True,
-                            "latency_ms": latency,
-                            "provider": "gemini",
-                            "model": chosen_model,
-                            "status": "connected",
-                        }
-                    else:
-                        error_detail = resp.json().get("error", {}).get("message", resp.text)
-                        return {
-                            "valid": False,
-                            "latency_ms": latency,
-                            "error": f"Gemini Error ({resp.status_code}): {error_detail}",
-                        }
+        is_connected, message, latency_ms = await provider_inst.test_connection()
 
-            elif provider in ["openai", "openrouter", "custom"]:
-                chosen_model = model or ("gpt-4o-mini" if provider == "openai" else "google/gemini-flash-1.5")
-                url = base_url.rstrip("/") if base_url else (
-                    "https://openrouter.ai/api/v1" if provider == "openrouter" else "https://api.openai.com/v1"
-                )
-                endpoint = f"{url}/models"
-                headers = {"Authorization": f"Bearer {cleaned_key}"}
-
-                async with httpx.AsyncClient(headers=headers, timeout=10.0) as client:
-                    resp = await client.get(endpoint)
-                    latency = int((time.time() - start) * 1000)
-                    if resp.status_code == 200:
-                        return {
-                            "valid": True,
-                            "latency_ms": latency,
-                            "provider": provider,
-                            "model": chosen_model,
-                            "status": "connected",
-                        }
-                    else:
-                        error_detail = resp.text
-                        try:
-                            error_detail = resp.json().get("error", {}).get("message", resp.text)
-                        except Exception:
-                            pass
-                        return {
-                            "valid": False,
-                            "latency_ms": latency,
-                            "error": f"{provider.capitalize()} Error ({resp.status_code}): {error_detail}",
-                        }
-            else:
-                return {"valid": False, "error": f"Unsupported provider: {provider}", "latency_ms": 0}
-
-        except Exception as e:
-            latency = int((time.time() - start) * 1000)
-            return {"valid": False, "error": str(e), "latency_ms": latency}
+        if is_connected:
+            return {
+                "valid": True,
+                "latency_ms": int(latency_ms),
+                "provider": provider.lower(),
+                "model": model or provider_inst.model,
+                "status": "connected",
+                "message": message,
+            }
+        else:
+            return {
+                "valid": False,
+                "latency_ms": int(latency_ms),
+                "error": message,
+            }

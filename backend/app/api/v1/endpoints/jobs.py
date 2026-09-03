@@ -61,10 +61,10 @@ def apply_job_filters(query, filters: JobFilterParams):
         )
     if filters.location:
         query = query.filter(Job.location.ilike(f"%{filters.location}%"))
-    if filters.remote_type:
-        query = query.filter(Job.remote_type == filters.remote_type)
-    if filters.status:
-        query = query.filter(Job.status == filters.status)
+    if filters.status and str(filters.status).upper() != "ALL":
+        query = query.filter(Job.status == str(filters.status).upper())
+    elif not filters.status:
+        query = query.filter(Job.status != JobStatus.TRASH)
     if filters.experience_level:
         query = query.filter(Job.experience_level == filters.experience_level)
     if filters.category_id:
@@ -301,6 +301,45 @@ async def update_job(id: int, payload: JobUpdate, db: AsyncSession = Depends(get
     for field, value in update_data.items():
         setattr(job, field, value)
 
+    job.last_updated_at = datetime.datetime.now(datetime.timezone.utc)
+    await db.commit()
+    await db.refresh(job)
+    return await get_job(id, db)
+
+
+@router.delete("/{id}", response_model=MessageResponse)
+async def delete_job(
+    id: int,
+    permanent: bool = Query(False),
+    db: AsyncSession = Depends(get_db)
+) -> Any:
+    """
+    Deletes a job. If permanent=True or already in TRASH, hard-deletes from DB.
+    Otherwise moves to TRASH.
+    """
+    job = await db.get(Job, id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    if permanent or job.status == JobStatus.TRASH:
+        await db.delete(job)
+        await db.commit()
+        return MessageResponse(message=f"Job #{id} permanently deleted.")
+    else:
+        job.status = JobStatus.TRASH
+        job.last_updated_at = datetime.datetime.now(datetime.timezone.utc)
+        await db.commit()
+        return MessageResponse(message=f"Job #{id} moved to Trash.")
+
+
+@router.post("/{id}/restore", response_model=JobResponse)
+async def restore_job_from_trash(id: int, db: AsyncSession = Depends(get_db)) -> Any:
+    """Restores a job from TRASH back to INBOX."""
+    job = await db.get(Job, id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    job.status = JobStatus.INBOX
     job.last_updated_at = datetime.datetime.now(datetime.timezone.utc)
     await db.commit()
     await db.refresh(job)
