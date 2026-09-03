@@ -100,7 +100,7 @@ jobs:
             echo "=== 8. Running Production Health Checks ==="
             # Backend API health check
             echo "Checking Backend API (/api/v1/health)..."
-            API_HEALTH=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/api/v1/health || true)
+            API_HEALTH=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8010/api/v1/health || true)
             if [ "$API_HEALTH" != "200" ]; then
               echo "Error: Backend API health check failed with HTTP status $API_HEALTH."
               docker compose -f docker-compose.prod.yml logs backend --tail=30
@@ -110,7 +110,7 @@ jobs:
 
             # Frontend health check
             echo "Checking Frontend Web UI..."
-            WEB_HEALTH=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3000 || true)
+            WEB_HEALTH=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3010 || true)
             if [ "$WEB_HEALTH" != "200" ] && [ "$WEB_HEALTH" != "308" ] && [ "$WEB_HEALTH" != "307" ]; then
               echo "Error: Frontend health check failed with HTTP status $WEB_HEALTH."
               docker compose -f docker-compose.prod.yml logs frontend --tail=30
