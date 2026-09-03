@@ -1,4 +1,3 @@
-```yaml
 name: Production Deployment to Azure VPS
 
 on:
@@ -46,10 +45,10 @@ jobs:
 
           git archive \
             --format=tar.gz \
-            --output=/tmp/job-scrapper-${EXPECTED_COMMIT}.tar.gz \
+            --output="/tmp/job-scrapper-${EXPECTED_COMMIT}.tar.gz" \
             "$EXPECTED_COMMIT"
 
-          sha256sum /tmp/job-scrapper-${EXPECTED_COMMIT}.tar.gz
+          sha256sum "/tmp/job-scrapper-${EXPECTED_COMMIT}.tar.gz"
 
       - name: 5. Transfer Release to VPS
         env:
@@ -86,7 +85,6 @@ jobs:
               exit 1
             fi
 
-            # Locate application directory
             if [ -d "$HOME/job-scrapper" ]; then
               APP_DIR="$HOME/job-scrapper"
             elif [ -d "/opt/job-scrapper" ]; then
@@ -129,15 +127,12 @@ jobs:
               exit 1
             fi
 
-            cp "$APP_DIR/.env.production" \
-               "$RELEASE_DIR/.env.production"
+            cp "$APP_DIR/.env.production" "$RELEASE_DIR/.env.production"
 
             echo ".env.production preserved."
 
             echo "=== 4. Replacing Application Source ==="
 
-            # Preserve the existing Git metadata and production environment.
-            # Only tracked application source is replaced.
             find "$APP_DIR" -mindepth 1 -maxdepth 1 \
               ! -name ".git" \
               ! -name ".env.production" \
@@ -149,13 +144,8 @@ jobs:
 
             echo "=== 5. Verifying Production Configuration ==="
 
-            grep -n \
-              'BACKEND_HOST_PORT:-8010' \
-              docker-compose.prod.yml
-
-            grep -n \
-              'FRONTEND_HOST_PORT:-3010' \
-              docker-compose.prod.yml
+            grep -n 'BACKEND_HOST_PORT:-8010' docker-compose.prod.yml
+            grep -n 'FRONTEND_HOST_PORT:-3010' docker-compose.prod.yml
 
             echo "=== 6. Rebuilding Application Containers ==="
 
@@ -208,8 +198,8 @@ jobs:
               -w "%{http_code}" \
               http://127.0.0.1:3010 || true)
 
-            if [ "$WEB_HEALTH" != "200" ] &&
-               [ "$WEB_HEALTH" != "308" ] &&
+            if [ "$WEB_HEALTH" != "200" ] && \
+               [ "$WEB_HEALTH" != "308" ] && \
                [ "$WEB_HEALTH" != "307" ]; then
               echo "Error: Frontend health check failed: HTTP $WEB_HEALTH"
               docker compose \
@@ -225,7 +215,7 @@ jobs:
 
             docker compose \
               -f docker-compose.prod.yml \
-              exec -T redis redis-cli ping |
+              exec -T redis redis-cli ping | \
               grep -q "PONG" || {
                 echo "Error: Redis ping failed."
                 exit 1
@@ -235,9 +225,7 @@ jobs:
 
             echo "=== Production Deployment Successfully Completed ==="
 
-            # Cleanup release files
             rm -rf "$RELEASE_DIR"
             rm -f "$RELEASE"
 
           DEPLOY_EOF
-```
