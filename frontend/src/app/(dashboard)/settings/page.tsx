@@ -185,9 +185,10 @@ export default function SettingsPage() {
     } else if (settings.ai_provider === "openrouter") {
       return [
         { label: "OpenRouter Free (Auto-Routes to Best Free AI Models)", value: "openrouter/free" },
-        { label: "Google Gemma 4 31B (Free Tier)", value: "google/gemma-4-31b-it:free" },
-        { label: "Google Gemma 4 26B (Free Tier)", value: "google/gemma-4-26b-a4b-it:free" },
+        { label: "NVIDIA Nemotron 3 Ultra (Free Tier)", value: "nvidia/nemotron-3-ultra-550b-a55b:free" },
         { label: "NVIDIA Nemotron 3 Super 120B (Free Tier)", value: "nvidia/nemotron-3-super-120b-a12b:free" },
+        { label: "Google Gemma 4 26B A4B (Free Tier)", value: "google/gemma-4-26b-a4b-it:free" },
+        { label: "Google Gemma 4 31B (Free Tier)", value: "google/gemma-4-31b-it:free" },
         { label: "Liquid LFM 2.5 (Free Tier)", value: "liquid/lfm-2.5-2.6b:free" },
         { label: "Google Gemini 2.0 Flash (Free Tier)", value: "google/gemini-2.0-flash-exp:free" },
         { label: "DeepSeek R1 (Free Tier)", value: "deepseek/deepseek-r1:free" },
