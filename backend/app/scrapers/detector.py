@@ -1,3 +1,4 @@
+import asyncio
 import re
 from typing import Tuple, List, Optional
 from urllib.parse import urlparse
@@ -20,6 +21,8 @@ from app.scrapers.ats.eazerecruit import EazeRecruitScraper
 from app.scrapers.spa.nextjs import NextJsScraper
 from app.scrapers.spa.hash_spa import HashSpaScraper
 from app.scrapers.aggregators.aggregator import AggregatorScraper
+from app.scrapers.aggregators.jobleads import JobLeadsScraper
+from app.scrapers.aggregators.financejobs import FinanceJobsScraper
 from app.scrapers.generic.heuristic import GenericHeuristicScraper
 
 
@@ -31,6 +34,8 @@ class ScraperStrategy:
     NEXTJS = "nextjs"
     HASH_SPA = "hash_spa"
     AGGREGATOR = "aggregator"
+    JOBLEADS = "jobleads"
+    FINANCEJOBS = "financejobs"
     SINGLE_PAGE = "single_page"
     GENERIC = "generic"
 
@@ -66,8 +71,8 @@ def detect_strategy(url: str, html_content: str = "") -> str:
     if "#" in url or "kassen.ca" in domain:
         return ScraperStrategy.HASH_SPA
 
-    # 4. Aggregators
-    if any(agg in domain for agg in ["jooble.org", "randstad.", "jobleads.com"]):
+    # 4. Aggregators & Specialized Portals
+    if any(agg in domain for agg in ["jooble.org", "randstad.", "jobleads.com", "financejobs.net"]):
         return ScraperStrategy.AGGREGATOR
 
     # 5. Single Job Notice
@@ -154,6 +159,10 @@ class SourceDetector:
             return HashSpaScraper(rate_limit_delay=rate_limit_delay)
         elif ats_type == ATSType.AGGREGATOR:
             return AggregatorScraper(rate_limit_delay=rate_limit_delay)
+        elif ats_type == ATSType.JOBLEADS:
+            return JobLeadsScraper(rate_limit_delay=rate_limit_delay)
+        elif ats_type == ATSType.FINANCEJOBS:
+            return FinanceJobsScraper(rate_limit_delay=rate_limit_delay)
         else:
             return GenericHeuristicScraper(rate_limit_delay=rate_limit_delay)
 
@@ -177,13 +186,17 @@ class SourceDetector:
             try:
                 async with httpx.AsyncClient(headers=get_stealth_headers(), follow_redirects=True, timeout=6.0) as client:
                     resp = await client.get(safe_url)
-                    if resp.status_code == 200:
-                        html = resp.text
-                        soup = BeautifulSoup(html, "html.parser")
-                        title_el = soup.find("title")
-                        if title_el:
-                            page_title = title_el.get_text(strip=True)
+                    html = resp.text if resp.status_code in [200, 403] else ""
+                    soup = BeautifulSoup(html, "html.parser") if html else None
+                    title_el = soup.find("title") if soup else None
+                    if title_el:
+                        page_title = title_el.get_text(strip=True)
 
+                    # Check for Cloudflare Turnstile / Bot Protection
+                    if html and ("Just a moment..." in html or "Performing security verification" in html or "challenges.cloudflare.com" in html):
+                        detected_strategy = "Cloudflare Protected (Managed Challenge)"
+                        ats_type = ATSType.GENERIC
+                    elif soup:
                         # Detect embedded widgets or framework signatures
                         if re.search(r'greenhouse\.io|grnh\.se', html, re.I):
                             ats_type = ATSType.GREENHOUSE
@@ -215,6 +228,9 @@ class SourceDetector:
                         else:
                             ats_type = ATSType.GENERIC
                             detected_strategy = "Adaptive DOM / CSS Heuristic"
+                    else:
+                        ats_type = ATSType.GENERIC
+                        detected_strategy = "Adaptive DOM / CSS Heuristic"
             except Exception:
                 ats_type = ATSType.GENERIC
                 detected_strategy = "Generic Fallback (Connection Error)"
@@ -234,10 +250,19 @@ class SourceDetector:
             ATSType.NEXTJS,
             ATSType.HASH_SPA,
             ATSType.AGGREGATOR,
+            ATSType.JOBLEADS,
+            ATSType.FINANCEJOBS,
         ]
 
         scraper_type = ScraperType.ATS if ats_type in known_ats_list else ScraperType.GENERIC
-        scraper = cls.get_scraper_for_type(ats_type)
+        if "jobleads.com" in safe_url.lower():
+            scraper = JobLeadsScraper()
+            detected_strategy = "JobLeads Directory / Nuxt 3 Engine"
+        elif "financejobs.net" in safe_url.lower():
+            scraper = FinanceJobsScraper()
+            detected_strategy = "FinanceJobs Network Search API"
+        else:
+            scraper = cls.get_scraper_for_type(ats_type)
         
         extracted_jobs: List[ExtractedJob] = []
         try:

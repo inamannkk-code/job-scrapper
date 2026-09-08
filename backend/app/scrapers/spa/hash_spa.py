@@ -1,6 +1,6 @@
 import asyncio
 import re
-from typing import List, Optional
+from typing import Any, List, Optional
 from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 from app.scrapers.base import (
@@ -27,7 +27,7 @@ class HashSpaScraper(BaseScraper):
     Uses hash-navigation awareness and dynamic selector hydration (.job-result-item, .job-row, .card).
     """
 
-    async def scrape(self, url: str) -> List[ExtractedJob]:
+    async def scrape(self, url: str, job_limit: Optional[int] = None, **kwargs: Any) -> List[ExtractedJob]:
         await self.polite_delay()
         parsed = urlparse(url)
         base_host = f"{parsed.scheme}://{parsed.netloc}"
@@ -52,7 +52,7 @@ class HashSpaScraper(BaseScraper):
             return []
 
         soup = BeautifulSoup(html, "html.parser")
-        return self._extract_jobs_from_dom(soup, url, base_host, default_company)
+        return self._extract_jobs_from_dom(soup, url, base_host, default_company, job_limit=job_limit)
 
     async def _scrape_with_playwright_hash(self, url: str) -> Optional[str]:
         try:
@@ -90,7 +90,7 @@ class HashSpaScraper(BaseScraper):
             return None
 
     def _extract_jobs_from_dom(
-        self, soup: BeautifulSoup, page_url: str, base_host: str, default_company: str
+        self, soup: BeautifulSoup, page_url: str, base_host: str, default_company: str, job_limit: Optional[int] = None
     ) -> List[ExtractedJob]:
         jobs: List[ExtractedJob] = []
 
@@ -156,6 +156,8 @@ class HashSpaScraper(BaseScraper):
                 )
             )
 
+        if job_limit and job_limit > 0:
+            return jobs[:job_limit]
         return jobs
 
     async def test_connection(self, url: str) -> bool:

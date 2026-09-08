@@ -20,7 +20,7 @@ class NextJsScraper(BaseScraper):
     Extracts embedded state from <script id="__NEXT_DATA__"> JSON tags without requiring headless browsers.
     """
 
-    async def scrape(self, url: str) -> List[ExtractedJob]:
+    async def scrape(self, url: str, job_limit: Optional[int] = None, **kwargs: Any) -> List[ExtractedJob]:
         await self.polite_delay()
         parsed = urlparse(url)
         base_host = f"{parsed.scheme}://{parsed.netloc}"
@@ -50,6 +50,8 @@ class NextJsScraper(BaseScraper):
         except Exception:
             return []
 
+        if job_limit and job_limit > 0:
+            return jobs[:job_limit]
         return jobs
 
     def _extract_jobs_from_next_props(

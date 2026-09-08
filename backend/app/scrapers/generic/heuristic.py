@@ -41,9 +41,19 @@ class GenericHeuristicScraper(BaseScraper):
     """
 
     async def scrape(self, url: str, job_limit: Optional[int] = None) -> List[ExtractedJob]:
-        await self.polite_delay()
-        
         parsed_url = urlparse(url)
+        domain = parsed_url.netloc.lower()
+
+        # Route specialized aggregators to their dedicated high-fidelity engines
+        if "jobleads.com" in domain:
+            from app.scrapers.aggregators.jobleads import JobLeadsScraper
+            return await JobLeadsScraper(rate_limit_delay=self.rate_limit_delay).scrape(url, job_limit=job_limit)
+
+        if "financejobs.net" in domain:
+            from app.scrapers.aggregators.financejobs import FinanceJobsScraper
+            return await FinanceJobsScraper(rate_limit_delay=self.rate_limit_delay).scrape(url, job_limit=job_limit)
+
+        await self.polite_delay()
         base_domain = f"{parsed_url.scheme}://{parsed_url.netloc}"
         default_company = parsed_url.netloc.replace("www.", "").split(".")[0].title()
 
@@ -934,6 +944,26 @@ class GenericHeuristicScraper(BaseScraper):
 
                 await asyncio.sleep(1.0)
                 await self.dismiss_cookie_overlays(page)
+
+                # Check for Cloudflare Turnstile / Bot Challenge
+                try:
+                    page_title = await page.title()
+                    if "Just a moment..." in page_title or "cloudflare" in page_title.lower():
+                        logger.info("Cloudflare Turnstile challenge detected on %s. Attempting frame interaction...", url)
+                        for frame in page.frames:
+                            if "challenges.cloudflare.com" in frame.url or "turnstile" in frame.url:
+                                try:
+                                    checkbox = frame.locator("input[type='checkbox']").first
+                                    if await checkbox.is_visible(timeout=2000):
+                                        await checkbox.click()
+                                        await asyncio.sleep(3.0)
+                                    else:
+                                        await frame.locator("body").click(position={"x": 30, "y": 30})
+                                        await asyncio.sleep(3.0)
+                                except Exception:
+                                    pass
+                except Exception:
+                    pass
 
                 # 1. Expand content via Load More clicks
                 await self.handle_load_more_clicks(page, max_clicks=25)

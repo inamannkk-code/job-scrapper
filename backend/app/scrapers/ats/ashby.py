@@ -1,5 +1,5 @@
 import re
-from typing import List, Optional
+from typing import Any, List, Optional
 import httpx
 from bs4 import BeautifulSoup
 from app.scrapers.base import BaseScraper, ExtractedJob
@@ -19,7 +19,7 @@ class AshbyScraper(BaseScraper):
             return m.group(1).strip()
         return None
 
-    async def scrape(self, url: str) -> List[ExtractedJob]:
+    async def scrape(self, url: str, job_limit: Optional[int] = None, **kwargs: Any) -> List[ExtractedJob]:
         await self.polite_delay()
         token = self.extract_token(url)
         
@@ -86,6 +86,8 @@ class AshbyScraper(BaseScraper):
                                 }
                             ))
                         if results:
+                            if job_limit and job_limit > 0:
+                                return results[:job_limit]
                             return results
             except Exception:
                 pass
@@ -119,6 +121,8 @@ class AshbyScraper(BaseScraper):
                 extracted_metadata={"ats": "ashby_html"}
             ))
 
+        if job_limit and job_limit > 0:
+            return results[:job_limit]
         return results
 
     async def test_connection(self, url: str) -> bool:

@@ -1,5 +1,5 @@
 import re
-from typing import List, Optional
+from typing import Any, List, Optional
 from urllib.parse import urlparse
 import httpx
 from app.scrapers.base import BaseScraper, ExtractedJob
@@ -20,7 +20,7 @@ class UltiProScraper(BaseScraper):
     https://recruiting.ultipro.com/{ClientCode}/JobBoard/{BoardId}/JobBoardView/LoadSearchResults
     """
 
-    async def scrape(self, url: str) -> List[ExtractedJob]:
+    async def scrape(self, url: str, job_limit: Optional[int] = None, **kwargs: Any) -> List[ExtractedJob]:
         await self.polite_delay()
         parsed = urlparse(url)
         path_parts = [p for p in parsed.path.split("/") if p]
@@ -104,6 +104,8 @@ class UltiProScraper(BaseScraper):
         except Exception:
             return []
 
+        if job_limit and job_limit > 0:
+            return jobs[:job_limit]
         return jobs
 
     async def test_connection(self, url: str) -> bool:

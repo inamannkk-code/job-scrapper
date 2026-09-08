@@ -1,6 +1,6 @@
 import asyncio
 import re
-from typing import List, Optional
+from typing import Any, List, Optional
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse, urlunparse
 from bs4 import BeautifulSoup
 from app.scrapers.base import (
@@ -56,10 +56,20 @@ class AggregatorScraper(BaseScraper):
     Sanitizes ad-tech tracking parameters and extracts structured job cards with stealth browser handling.
     """
 
-    async def scrape(self, url: str) -> List[ExtractedJob]:
-        await self.polite_delay()
+    async def scrape(self, url: str, job_limit: Optional[int] = None, **kwargs: Any) -> List[ExtractedJob]:
         clean_url = sanitize_job_url(url)
         parsed = urlparse(clean_url)
+
+        # Delegate to specialized high-fidelity engines when applicable
+        if "jobleads.com" in parsed.netloc.lower():
+            from app.scrapers.aggregators.jobleads import JobLeadsScraper
+            return await JobLeadsScraper(rate_limit_delay=self.rate_limit_delay).scrape(url, job_limit=job_limit, **kwargs)
+
+        if "financejobs.net" in parsed.netloc.lower():
+            from app.scrapers.aggregators.financejobs import FinanceJobsScraper
+            return await FinanceJobsScraper(rate_limit_delay=self.rate_limit_delay).scrape(url, job_limit=job_limit, **kwargs)
+
+        await self.polite_delay()
         base_host = f"{parsed.scheme}://{parsed.netloc}"
         aggregator_name = parsed.netloc.replace("www.", "").split(".")[0].title()
 
@@ -85,7 +95,7 @@ class AggregatorScraper(BaseScraper):
         if not soup:
             return []
 
-        return self._extract_aggregator_cards(soup, clean_url, base_host, aggregator_name)
+        return self._extract_aggregator_cards(soup, clean_url, base_host, aggregator_name, job_limit=job_limit)
 
     async def _scrape_stealth_playwright(self, url: str) -> Optional[str]:
         try:
@@ -115,7 +125,7 @@ class AggregatorScraper(BaseScraper):
             return None
 
     def _extract_aggregator_cards(
-        self, soup: BeautifulSoup, page_url: str, base_host: str, aggregator_name: str
+        self, soup: BeautifulSoup, page_url: str, base_host: str, aggregator_name: str, job_limit: Optional[int] = None
     ) -> List[ExtractedJob]:
         jobs: List[ExtractedJob] = []
 
@@ -184,6 +194,8 @@ class AggregatorScraper(BaseScraper):
                 )
             )
 
+        if job_limit and job_limit > 0:
+            return jobs[:job_limit]
         return jobs
 
     async def test_connection(self, url: str) -> bool:

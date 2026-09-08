@@ -1,5 +1,5 @@
 import re
-from typing import List
+from typing import Optional, Any, List
 from urllib.parse import urlparse
 from app.scrapers.base import BaseScraper, ExtractedJob
 from app.scrapers.normalizer import (
@@ -18,7 +18,7 @@ class WorkableScraper(BaseScraper):
     https://apply.workable.com/api/v3/accounts/{company}/jobs
     """
 
-    async def scrape(self, url: str) -> List[ExtractedJob]:
+    async def scrape(self, url: str, job_limit: Optional[int] = None, **kwargs: Any) -> List[ExtractedJob]:
         await self.polite_delay()
         parsed = urlparse(url)
         
@@ -79,6 +79,8 @@ class WorkableScraper(BaseScraper):
         except Exception:
             return []
 
+        if job_limit and job_limit > 0:
+            return jobs[:job_limit]
         return jobs
 
     async def test_connection(self, url: str) -> bool:

@@ -43,7 +43,7 @@ class EazeRecruitScraper(BaseScraper):
         "/api/jobs",
     ]
 
-    async def scrape(self, url: str) -> List[ExtractedJob]:
+    async def scrape(self, url: str, job_limit: Optional[int] = None, **kwargs: Any) -> List[ExtractedJob]:
         await self.polite_delay()
         parsed = urlparse(url)
         base_host = f"{parsed.scheme}://{parsed.netloc}"
@@ -62,10 +62,11 @@ class EazeRecruitScraper(BaseScraper):
         # Step 3: Deep detail extraction across all discovered unique job positions
         sem = asyncio.Semaphore(5)
         headers = get_stealth_headers()
+        max_jobs = job_limit if (job_limit and job_limit > 0) else 500
         async with httpx.AsyncClient(headers=headers, follow_redirects=True, timeout=15.0) as client:
             tasks = [
                 self._fetch_and_parse_detail(client, j_url, card_summaries.get(j_url, {}), sem, base_host, company_name)
-                for j_url in discovered_urls[:500]
+                for j_url in discovered_urls[:max_jobs]
             ]
             results = await asyncio.gather(*tasks, return_exceptions=True)
 

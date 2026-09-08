@@ -1,5 +1,5 @@
 import re
-from typing import List
+from typing import Optional, Any, List
 from urllib.parse import urlparse
 from bs4 import BeautifulSoup
 from app.scrapers.base import BaseScraper, ExtractedJob
@@ -18,7 +18,7 @@ class PaycomScraper(BaseScraper):
     Handles portal URLs: https://www.paycomonline.net/v4/ats/web.php/portal/{PORTAL_ID}/career-page
     """
 
-    async def scrape(self, url: str) -> List[ExtractedJob]:
+    async def scrape(self, url: str, job_limit: Optional[int] = None, **kwargs: Any) -> List[ExtractedJob]:
         await self.polite_delay()
         parsed = urlparse(url)
         base_host = f"{parsed.scheme}://{parsed.netloc}"
@@ -81,6 +81,8 @@ class PaycomScraper(BaseScraper):
         except Exception:
             return []
 
+        if job_limit and job_limit > 0:
+            return jobs[:job_limit]
         return jobs
 
     async def test_connection(self, url: str) -> bool:
