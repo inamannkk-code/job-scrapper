@@ -69,7 +69,7 @@ async def lifespan(app: FastAPI):
         # Seed global default app settings if not exists or ensure preconfigured OpenRouter key
         from app.core.ai_client import SEED_OPENROUTER_KEY, encrypt_api_key
         check_settings = await conn.execute(
-            text("SELECT id, api_key_encrypted FROM app_settings WHERE workspace_id = :ws_id"),
+            text("SELECT id, api_key_encrypted, selected_model FROM app_settings WHERE workspace_id = :ws_id"),
             {"ws_id": DEFAULT_WORKSPACE_ID}
         )
         existing_settings = check_settings.first()
@@ -77,7 +77,7 @@ async def lifespan(app: FastAPI):
             await conn.execute(
                 text(
                     "INSERT INTO app_settings (id, workspace_id, ai_enabled, ai_provider, api_key_encrypted, api_base_url, selected_model, monthly_spend_limit_usd, current_month_spend_usd, updated_at) "
-                    "VALUES (:id, :ws_id, 1, 'openrouter', :api_key, 'https://openrouter.ai/api/v1', 'openai/gpt-4o-mini', 50.0, 0.0, CURRENT_TIMESTAMP)"
+                    "VALUES (:id, :ws_id, 1, 'openrouter', :api_key, 'https://openrouter.ai/api/v1', 'openrouter/free', 50.0, 0.0, CURRENT_TIMESTAMP)"
                 ),
                 {
                     "id": DEFAULT_WORKSPACE_ID,
@@ -85,18 +85,18 @@ async def lifespan(app: FastAPI):
                     "api_key": encrypt_api_key(SEED_OPENROUTER_KEY),
                 }
             )
-        elif not existing_settings[1]:
-            # Populate encrypted API key and enable OpenRouter if empty
+        else:
+            # Update encrypted API key and default model if needed
+            sql_updates = ["ai_enabled = 1", "ai_provider = 'openrouter'"]
+            params = {"ws_id": DEFAULT_WORKSPACE_ID}
+            if not existing_settings[1]:
+                sql_updates.append("api_key_encrypted = :api_key")
+                params["api_key"] = encrypt_api_key(SEED_OPENROUTER_KEY)
+            if not existing_settings[2] or existing_settings[2] in ["openai/gpt-4o-mini", "meta-llama/llama-3.3-70b-instruct:free"]:
+                sql_updates.append("selected_model = 'openrouter/free'")
             await conn.execute(
-                text(
-                    "UPDATE app_settings SET ai_enabled = 1, ai_provider = 'openrouter', "
-                    "api_key_encrypted = :api_key, api_base_url = 'https://openrouter.ai/api/v1', "
-                    "selected_model = 'openai/gpt-4o-mini' WHERE workspace_id = :ws_id"
-                ),
-                {
-                    "ws_id": DEFAULT_WORKSPACE_ID,
-                    "api_key": encrypt_api_key(SEED_OPENROUTER_KEY),
-                }
+                text(f"UPDATE app_settings SET {', '.join(sql_updates)} WHERE workspace_id = :ws_id"),
+                params
             )
 
         # Backfill any null workspace_id and hiring_company in existing tables

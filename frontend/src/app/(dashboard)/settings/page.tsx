@@ -184,9 +184,16 @@ export default function SettingsPage() {
       ];
     } else if (settings.ai_provider === "openrouter") {
       return [
-        { label: "Google Gemini 1.5 Flash (via OpenRouter)", value: "google/gemini-flash-1.5" },
-        { label: "Meta Llama 3.3 70B (via OpenRouter)", value: "meta-llama/llama-3.3-70b-instruct" },
-        { label: "Anthropic Claude 3.5 Haiku", value: "anthropic/claude-3-5-haiku" },
+        { label: "OpenRouter Free (Auto-Routes to Best Free AI Models)", value: "openrouter/free" },
+        { label: "Google Gemma 4 31B (Free Tier)", value: "google/gemma-4-31b-it:free" },
+        { label: "Google Gemma 4 26B (Free Tier)", value: "google/gemma-4-26b-a4b-it:free" },
+        { label: "NVIDIA Nemotron 3 Super 120B (Free Tier)", value: "nvidia/nemotron-3-super-120b-a12b:free" },
+        { label: "Liquid LFM 2.5 (Free Tier)", value: "liquid/lfm-2.5-2.6b:free" },
+        { label: "Google Gemini 2.0 Flash (Free Tier)", value: "google/gemini-2.0-flash-exp:free" },
+        { label: "DeepSeek R1 (Free Tier)", value: "deepseek/deepseek-r1:free" },
+        { label: "OpenRouter Auto (Auto-route Fast/Standard)", value: "openrouter/auto" },
+        { label: "Google Gemini 1.5 Flash (Standard)", value: "google/gemini-flash-1.5" },
+        { label: "Anthropic Claude 3.5 Haiku (Standard)", value: "anthropic/claude-3-5-haiku" },
       ];
     } else {
       return [

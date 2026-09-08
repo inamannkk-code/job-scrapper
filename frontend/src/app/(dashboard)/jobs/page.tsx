@@ -70,10 +70,14 @@ export default function JobsPage() {
   const handleStatusChange = async (jobId: number, newStatus: JobStatus) => {
     try {
       await api.updateJobStatus(jobId, newStatus);
-      setData((prev) => ({
-        ...prev,
-        items: prev.items.map((j) => (j.id === jobId ? { ...j, status: newStatus } : j)),
-      }));
+      if (filters.status && filters.status !== "ALL") {
+        loadJobs();
+      } else {
+        setData((prev) => ({
+          ...prev,
+          items: prev.items.map((j) => (j.id === jobId ? { ...j, status: newStatus } : j)),
+        }));
+      }
     } catch (err) {
       console.error("Failed to update job status", err);
     }

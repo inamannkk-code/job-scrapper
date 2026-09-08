@@ -75,7 +75,7 @@ class AIClientService:
                     ai_provider="openrouter",
                     api_key_encrypted=encrypt_api_key(SEED_OPENROUTER_KEY),
                     api_base_url="https://openrouter.ai/api/v1",
-                    selected_model="openai/gpt-4o-mini",
+                    selected_model="openrouter/free",
                     monthly_spend_limit_usd=50.0,
                     current_month_spend_usd=0.0,
                 )
@@ -176,5 +176,5 @@ async def get_ai_client(workspace_id: Optional[str] = None) -> Tuple[Optional[An
             "X-Title": "Universal Job Scraper & Management",
         },
     )
-    model = app_set.selected_model or "openai/gpt-4o-mini"
+    model = app_set.selected_model or "openrouter/free"
     return client, model

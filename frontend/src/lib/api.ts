@@ -82,6 +82,25 @@ export const api = {
     });
     return fetcher<PaginatedResponse<Job>>(`/jobs?${query.toString()}`);
   },
+  getStatusCounts: (params?: Record<string, any>) => {
+    const query = new URLSearchParams();
+    if (params) {
+      Object.entries(params).forEach(([key, val]) => {
+        if (
+          val !== undefined &&
+          val !== null &&
+          val !== "" &&
+          key !== "status" &&
+          key !== "page" &&
+          key !== "page_size"
+        ) {
+          query.append(key, String(val));
+        }
+      });
+    }
+    const qs = query.toString();
+    return fetcher<Record<string, number>>(`/jobs/status-counts${qs ? `?${qs}` : ""}`);
+  },
   getFilterSources: () =>
     fetcher<
       Array<{

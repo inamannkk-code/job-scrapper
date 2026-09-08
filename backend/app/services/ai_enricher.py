@@ -119,7 +119,12 @@ async def enrich_job_with_ai(raw_title: str, raw_content: str, workspace_id: Opt
         )
         content = response.choices[0].message.content
         if content:
-            parsed = json.loads(content)
+            cleaned = content.strip()
+            if "```json" in cleaned:
+                cleaned = cleaned.split("```json", 1)[1].split("```", 1)[0].strip()
+            elif "```" in cleaned:
+                cleaned = cleaned.split("```", 1)[1].split("```", 1)[0].strip()
+            parsed = json.loads(cleaned)
             if not parsed.get("primary_category"):
                 det = classify_job_deterministic(raw_title, raw_content)
                 parsed["primary_category"] = det["primary_category"]
@@ -162,10 +167,13 @@ class AIEnrichmentService:
             return current_job
 
         title = clean_extracted_title(ai_data.get("title") or (current_job.title if current_job else "Untitled Position"))
-        hiring_comp = ai_data.get("hiring_company") or (current_job.company if current_job else "Unknown Company")
-        location = ai_data.get("location") or (current_job.location if current_job else "Mumbai, India")
-        remote_type = ai_data.get("remote_type") or (current_job.remote_type if current_job else "ONSITE")
-        salary_raw = ai_data.get("salary_raw") or (current_job.salary_raw if current_job else None)
+        hiring_comp = (current_job.company if current_job and current_job.company else None) or ai_data.get("hiring_company") or "Unknown Company"
+        loc_candidate = ai_data.get("location")
+        if loc_candidate and loc_candidate.lower() in ["not specified", "unspecified", "unknown"]:
+            loc_candidate = None
+        location = (current_job.location if current_job and current_job.location else None) or loc_candidate or "Remote"
+        remote_type = (current_job.remote_type if current_job and current_job.remote_type else None) or ai_data.get("remote_type") or "ONSITE"
+        salary_raw = (current_job.salary_raw if current_job and current_job.salary_raw else None) or ai_data.get("salary_raw")
         primary_cat = ai_data.get("primary_category") or "Finance"
         tags = ai_data.get("semantic_tags") or []
         clean_desc = ai_data.get("clean_description_markdown") or clean_markdown_description(content_to_enrich, title=title)

@@ -102,7 +102,7 @@ class JobFilterParams(BaseModel):
     search: Optional[str] = None
     location: Optional[str] = None
     remote_type: Optional[RemoteType] = None
-    status: Optional[JobStatus] = None
+    status: Optional[str] = None
     experience_level: Optional[ExperienceLevel] = None
     category_id: Optional[int] = None
     subcategory_id: Optional[int] = None

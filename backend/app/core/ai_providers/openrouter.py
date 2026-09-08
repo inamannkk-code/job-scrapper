@@ -11,7 +11,7 @@ class OpenRouterProvider(BaseAIProvider):
     """
 
     DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
-    DEFAULT_MODEL = "openai/gpt-4o-mini"
+    DEFAULT_MODEL = "openrouter/free"
 
     @property
     def provider_name(self) -> str:

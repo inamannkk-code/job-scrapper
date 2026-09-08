@@ -39,6 +39,11 @@ export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps
   const [folders, setFolders] = useState<Folder[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [sources, setSources] = useState<SourceFilterItem[]>([]);
+  const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
+
+  const refreshCounts = () => {
+    api.getStatusCounts(filters).then(setStatusCounts).catch(() => {});
+  };
 
   useEffect(() => {
     api.getFolders().then(setFolders).catch(() => {});
@@ -81,6 +86,10 @@ export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps
       });
   }, []);
 
+  useEffect(() => {
+    refreshCounts();
+  }, [filters.source_id, filters.folder_id, filters.category_id, filters.search, filters.remote_type]);
+
   const handleChange = (key: string, value: any) => {
     onFilterChange({
       ...filters,
@@ -101,18 +110,30 @@ export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps
             (activeStatus === "FAVORITE" && tab.value === "SHORTLISTED") ||
             (activeStatus === "UNVIEWED" && tab.value === "INBOX") ||
             (activeStatus === "VIEWED" && tab.value === "IN_REVIEW");
+          const count = statusCounts[tab.value];
           return (
             <button
               key={tab.value}
               type="button"
               onClick={() => handleChange("status", tab.value)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
                 isActive
                   ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm"
                   : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               }`}
             >
-              {tab.label}
+              <span>{tab.label}</span>
+              {count !== undefined && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                    isActive
+                      ? "bg-slate-700 text-slate-100 dark:bg-slate-200 dark:text-slate-800"
+                      : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                  }`}
+                >
+                  {count}
+                </span>
+              )}
             </button>
           );
         })}

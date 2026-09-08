@@ -72,8 +72,24 @@ def apply_job_filters(query, filters: JobFilterParams):
     if filters.remote_type:
         query = query.filter(Job.remote_type == filters.remote_type)
     if filters.status and str(filters.status).upper() != "ALL":
-        query = query.filter(Job.status == str(filters.status).upper())
-    elif not filters.status:
+        status_val = str(filters.status.value if hasattr(filters.status, "value") else filters.status).upper()
+        if status_val == "INBOX":
+            query = query.filter(Job.status.in_([JobStatus.INBOX, JobStatus.UNVIEWED]))
+        elif status_val == "SHORTLISTED":
+            query = query.filter(Job.status.in_([JobStatus.SHORTLISTED, JobStatus.FAVORITE]))
+        elif status_val == "IN_REVIEW":
+            query = query.filter(Job.status.in_([JobStatus.IN_REVIEW, JobStatus.VIEWED]))
+        elif status_val == "APPLIED":
+            query = query.filter(Job.status == JobStatus.APPLIED)
+        elif status_val == "NOT_RELEVANT":
+            query = query.filter(Job.status.in_([JobStatus.NOT_RELEVANT, JobStatus.ARCHIVED]))
+        elif status_val == "TRASH":
+            query = query.filter(Job.status == JobStatus.TRASH)
+        elif hasattr(JobStatus, status_val):
+            query = query.filter(Job.status == getattr(JobStatus, status_val))
+        else:
+            query = query.filter(Job.status == status_val)
+    elif not filters.status or str(filters.status).upper() == "ALL":
         query = query.filter(Job.status != JobStatus.TRASH)
     if filters.experience_level:
         query = query.filter(Job.experience_level == filters.experience_level)
@@ -135,11 +151,6 @@ async def list_jobs(
     page_size: int = Query(25, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    status_enum = None
-    if status and status.upper() != "ALL":
-        if hasattr(JobStatus, status.upper()):
-            status_enum = getattr(JobStatus, status.upper())
-
     filters = JobFilterParams(
         workspace_id=workspace_id,
         source_id=source_id,
@@ -148,7 +159,7 @@ async def list_jobs(
         search=search,
         location=location,
         remote_type=remote_type,
-        status=status_enum,
+        status=status,
         experience_level=experience_level,
         category_id=category_id,
         subcategory_id=subcategory_id,
@@ -200,6 +211,114 @@ async def list_jobs(
         page_size=filters.page_size,
         total_pages=total_pages,
     )
+
+
+@router.get("/status-counts")
+async def get_job_status_counts(
+    workspace_id: Optional[str] = Query(None),
+    source_id: Optional[int] = Query(None),
+    company: Optional[str] = Query(None),
+    hiring_company: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    location: Optional[str] = Query(None),
+    remote_type: Optional[RemoteType] = Query(None),
+    category_id: Optional[int] = Query(None),
+    subcategory_id: Optional[int] = Query(None),
+    folder_id: Optional[int] = Query(None),
+    tag_name: Optional[str] = Query(None),
+    min_salary: Optional[float] = Query(None),
+    max_salary: Optional[float] = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, int]:
+    """Returns counts for all standard status tabs (ALL, INBOX, SHORTLISTED, IN_REVIEW, APPLIED, NOT_RELEVANT, TRASH)."""
+    base_query = select(Job.status, func.count(Job.id))
+
+    if workspace_id:
+        base_query = base_query.filter(Job.workspace_id == workspace_id)
+    if source_id:
+        base_query = base_query.filter(
+            or_(
+                Job.source_id == source_id,
+                Job.id.in_(select(JobSource.job_id).where(JobSource.source_id == source_id)),
+            )
+        )
+    if hiring_company:
+        base_query = base_query.filter(
+            or_(
+                Job.hiring_company.ilike(f"%{hiring_company}%"),
+                Job.company.ilike(f"%{hiring_company}%"),
+            )
+        )
+    elif company:
+        base_query = base_query.filter(
+            or_(
+                Job.hiring_company.ilike(f"%{company}%"),
+                Job.company.ilike(f"%{company}%"),
+            )
+        )
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        base_query = base_query.filter(
+            or_(
+                Job.title.ilike(term),
+                Job.hiring_company.ilike(term),
+                Job.company.ilike(term),
+                Job.source_name_cached.ilike(term),
+                Job.location.ilike(term),
+                Job.description_markdown.ilike(term),
+                Job.category.has(Category.name.ilike(term)),
+                Job.subcategory.has(Subcategory.name.ilike(term)),
+                Job.tags.any(Tag.name.ilike(term)),
+            )
+        )
+    if location:
+        base_query = base_query.filter(Job.location.ilike(f"%{location}%"))
+    if remote_type:
+        base_query = base_query.filter(Job.remote_type == remote_type)
+    if category_id:
+        base_query = base_query.filter(Job.category_id == category_id)
+    if subcategory_id:
+        base_query = base_query.filter(Job.subcategory_id == subcategory_id)
+    if folder_id:
+        base_query = base_query.join(Job.folders).filter(Folder.id == folder_id)
+    if tag_name:
+        base_query = base_query.join(Job.tags).filter(Tag.name.ilike(tag_name))
+    if min_salary:
+        base_query = base_query.filter(
+            or_(
+                Job.salary_min >= min_salary,
+                Job.salary_max >= min_salary,
+            )
+        )
+    if max_salary:
+        base_query = base_query.filter(
+            or_(
+                Job.salary_max <= max_salary,
+                Job.salary_min <= max_salary,
+            )
+        )
+
+    base_query = base_query.group_by(Job.status)
+    res = await db.execute(base_query)
+    raw_counts = {str(st.value if hasattr(st, "value") else st).upper(): cnt for st, cnt in res.all()}
+
+    inbox_cnt = raw_counts.get("INBOX", 0) + raw_counts.get("UNVIEWED", 0)
+    shortlisted_cnt = raw_counts.get("SHORTLISTED", 0) + raw_counts.get("FAVORITE", 0)
+    in_review_cnt = raw_counts.get("IN_REVIEW", 0) + raw_counts.get("VIEWED", 0)
+    applied_cnt = raw_counts.get("APPLIED", 0)
+    not_relevant_cnt = raw_counts.get("NOT_RELEVANT", 0) + raw_counts.get("ARCHIVED", 0)
+    trash_cnt = raw_counts.get("TRASH", 0)
+    all_cnt = sum(cnt for st, cnt in raw_counts.items() if st != "TRASH")
+
+    return {
+        "ALL": all_cnt,
+        "INBOX": inbox_cnt,
+        "SHORTLISTED": shortlisted_cnt,
+        "IN_REVIEW": in_review_cnt,
+        "APPLIED": applied_cnt,
+        "NOT_RELEVANT": not_relevant_cnt,
+        "TRASH": trash_cnt,
+    }
 
 
 @router.get("/filters/companies")
