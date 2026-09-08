@@ -72,7 +72,7 @@ export function URLAnalyzer() {
   const [selectedCategories, setSelectedCategories] = useState<string[]>(["Tax", "Accounting", "Finance"]);
   const [includeKeywords, setIncludeKeywords] = useState("");
   const [excludeKeywords, setExcludeKeywords] = useState("");
-  const [isAiEnabled, setIsAiEnabled] = useState(false);
+  const [isAiEnabled, setIsAiEnabled] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
@@ -570,6 +570,32 @@ export function URLAnalyzer() {
                     <span className="text-[11px] text-slate-400">positions</span>
                   </div>
                 )}
+              </div>
+
+              {/* AI Enrichment Settings Toggle */}
+              <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 cursor-pointer" onClick={() => setIsAiEnabled(!isAiEnabled)}>
+                    <Sparkles className="h-3.5 w-3.5 text-purple-600" />
+                    AI Auto-Enrichment (OpenRouter Free)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setIsAiEnabled(!isAiEnabled)}
+                    className={`relative inline-flex h-5 w-10 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                      isAiEnabled ? "bg-purple-600" : "bg-slate-300 dark:bg-slate-700"
+                    }`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                        isAiEnabled ? "translate-x-5" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  Automatically restructures job descriptions into clean bulleted Markdown, infers primary taxonomy and tags skills using free OpenRouter models.
+                </p>
               </div>
 
               {/* Sample Extracted Jobs Preview Table */}

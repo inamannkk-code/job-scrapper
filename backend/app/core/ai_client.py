@@ -171,6 +171,7 @@ async def get_ai_client(workspace_id: Optional[str] = None) -> Tuple[Optional[An
     client = AsyncOpenAI(
         base_url=base_url,
         api_key=decrypted,
+        timeout=20.0,
         default_headers={
             "HTTP-Referer": "http://localhost:3000",
             "X-Title": "Universal Job Scraper & Management",

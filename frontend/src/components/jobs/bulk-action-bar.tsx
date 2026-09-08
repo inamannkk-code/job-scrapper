@@ -13,6 +13,7 @@ import {
   Plus,
   RotateCcw,
   AlertTriangle,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Folder } from "@/types";
@@ -167,6 +168,18 @@ export function BulkActionBar({
             >
               <XCircle className="h-3.5 w-3.5" />
               Not Relevant
+            </Button>
+
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={loading}
+              onClick={() => handleAction("enrich")}
+              className="h-8 text-xs gap-1.5 bg-purple-500/20 text-purple-300 hover:bg-purple-500/30 border border-purple-500/30"
+              title="Batch-enrich selected jobs with AI"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-purple-400" />
+              AI Enrich
             </Button>
 
             {/* Move to Folder Dropdown */}

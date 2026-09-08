@@ -144,6 +144,11 @@ export const api = {
     fetcher<Job>(`/jobs/${id}/enrich`, {
       method: "POST",
     }),
+  bulkEnrichJobs: (job_ids: number[]) =>
+    fetcher<{ message: string }>("/jobs/bulk/enrich", {
+      method: "POST",
+      body: JSON.stringify({ job_ids, action: "enrich" }),
+    }),
 
   // Folders
   getFolders: () => fetcher<Folder[]>("/folders"),

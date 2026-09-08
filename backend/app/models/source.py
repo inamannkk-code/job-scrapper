@@ -78,7 +78,7 @@ class Source(Base):
     )
     is_auto_fetch_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     schedule_cron: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    is_ai_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_ai_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     rate_limit_delay_seconds: Mapped[float] = mapped_column(Float, default=2.0, nullable=False)
     job_limit: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=None)
     health_status: Mapped[HealthStatus] = mapped_column(

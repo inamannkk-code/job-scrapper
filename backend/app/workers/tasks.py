@@ -11,9 +11,11 @@ from app.models.export import ExportFormat, ExportHistory, ExportStatus
 from app.models.job import Job
 from app.models.scrape_run import ScrapeRun, ScrapeStatus
 from app.models.source import HealthStatus, ScheduleType, Source, SourceCurrentStatus
+from app.core.ai_client import AIClientService
 from app.scrapers.base import ExtractedJob
 from app.scrapers.deduplicator import upsert_canonical_job
 from app.scrapers.detector import SourceDetector
+from app.scrapers.normalizer import clean_markdown_description
 from app.services.ai_enricher import AIEnrichmentService
 from app.services.export_service import ExportService
 from app.services.filter_service import JobFilterService
@@ -143,14 +145,16 @@ async def _async_run_source_scrape(
 
             # AI enrichment and professional Markdown description formatting
             final_extracted: List[ExtractedJob] = []
-            if source.is_ai_enabled:
-                sem = asyncio.Semaphore(5)
+            ai_active = bool(source.is_ai_enabled or await AIClientService.is_ai_active(source.workspace_id))
+            if ai_active:
+                sem = asyncio.Semaphore(3)
                 async def _enrich_item(item: ExtractedJob) -> ExtractedJob:
                     async with sem:
                         try:
                             enriched = await AIEnrichmentService.enrich_job(
                                 raw_text=item.description_markdown or item.title,
-                                current_job=item
+                                current_job=item,
+                                workspace_id=source.workspace_id,
                             )
                             return enriched or item
                         except Exception:

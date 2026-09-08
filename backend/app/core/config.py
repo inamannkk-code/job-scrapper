@@ -46,8 +46,9 @@ class Settings(BaseSettings):
             return v
         raise ValueError(v)
 
-    # Optional AI Fallback & Enrichment Layer (Gemini & OpenAI)
-    AI_PROVIDER: str = "gemini"  # "gemini" or "openai"
+    # Optional AI Fallback & Enrichment Layer (OpenRouter, Gemini & OpenAI)
+    AI_PROVIDER: str = "openrouter"  # "openrouter", "gemini" or "openai"
+    OPENROUTER_MODEL: str = "openrouter/free"
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_MODEL: str = "gemini-1.5-flash"
     OPENAI_API_KEY: Optional[str] = None

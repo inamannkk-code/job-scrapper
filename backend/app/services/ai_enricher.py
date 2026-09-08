@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 from typing import Optional, Dict, Any, List
@@ -102,40 +103,87 @@ def classify_job_deterministic(title: str, text: Optional[str] = None) -> Dict[s
     }
 
 
+FREE_FALLBACK_MODELS = [
+    "openrouter/free",
+    "nex-agi/nex-n2.5-mini:free",
+    "inclusionai/ling-3.0-flash-fin:free",
+    "liquid/lfm-2.5-2.6b:free",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+]
+
+
 async def enrich_job_with_ai(raw_title: str, raw_content: str, workspace_id: Optional[str] = None) -> Dict[str, Any]:
-    client, model = await get_ai_client(workspace_id)
+    client, primary_model = await get_ai_client(workspace_id)
     if not client:
         return classify_job_deterministic(raw_title, raw_content)
 
-    try:
-        response = await client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": f"Title: {raw_title}\n\nJob Content:\n{raw_content[:4000]}"}
-            ],
-            response_format={"type": "json_object"},
-            temperature=0.1
-        )
-        content = response.choices[0].message.content
-        if content:
-            cleaned = content.strip()
-            if "```json" in cleaned:
-                cleaned = cleaned.split("```json", 1)[1].split("```", 1)[0].strip()
-            elif "```" in cleaned:
-                cleaned = cleaned.split("```", 1)[1].split("```", 1)[0].strip()
-            parsed = json.loads(cleaned)
-            if not parsed.get("primary_category"):
-                det = classify_job_deterministic(raw_title, raw_content)
-                parsed["primary_category"] = det["primary_category"]
-                parsed["semantic_tags"] = list(set((parsed.get("semantic_tags") or []) + det["semantic_tags"]))
-            if not parsed.get("clean_description_markdown"):
-                parsed["clean_description_markdown"] = clean_markdown_description(raw_content, title=raw_title)
-            return parsed
-        return classify_job_deterministic(raw_title, raw_content)
-    except Exception as e:
-        print(f"OpenRouter enrichment failed: {e}")
-        return classify_job_deterministic(raw_title, raw_content)
+    models_to_attempt = [primary_model] if primary_model else []
+    for fm in FREE_FALLBACK_MODELS:
+        if fm not in models_to_attempt:
+            models_to_attempt.append(fm)
+
+    for current_model in models_to_attempt:
+        try:
+            # First attempt with json_object response format and strict timeout
+            try:
+                response = await asyncio.wait_for(
+                    client.chat.completions.create(
+                        model=current_model,
+                        messages=[
+                            {"role": "system", "content": SYSTEM_PROMPT},
+                            {"role": "user", "content": f"Title: {raw_title}\n\nJob Content:\n{raw_content[:4000]}"}
+                        ],
+                        response_format={"type": "json_object"},
+                        temperature=0.1,
+                        max_tokens=1500,
+                    ),
+                    timeout=10.0,
+                )
+            except Exception as fmt_err:
+                # If model does not support response_format, retry without it
+                if "response_format" in str(fmt_err).lower() or "400" in str(fmt_err):
+                    response = await asyncio.wait_for(
+                        client.chat.completions.create(
+                            model=current_model,
+                            messages=[
+                                {"role": "system", "content": SYSTEM_PROMPT},
+                                {"role": "user", "content": f"Title: {raw_title}\n\nJob Content:\n{raw_content[:4000]}"}
+                            ],
+                            temperature=0.1,
+                            max_tokens=1500,
+                        ),
+                        timeout=10.0,
+                    )
+                else:
+                    raise fmt_err
+
+            content = response.choices[0].message.content
+            if content:
+                cleaned = content.strip()
+                if "```json" in cleaned:
+                    cleaned = cleaned.split("```json", 1)[1].split("```", 1)[0].strip()
+                elif "```" in cleaned:
+                    cleaned = cleaned.split("```", 1)[1].split("```", 1)[0].strip()
+                
+                # Extract first outermost JSON structure if text preamble exists
+                json_match = re.search(r"(\{[\s\S]*\})", cleaned)
+                if json_match:
+                    cleaned = json_match.group(1)
+
+                parsed = json.loads(cleaned)
+                if not parsed.get("primary_category"):
+                    det = classify_job_deterministic(raw_title, raw_content)
+                    parsed["primary_category"] = det["primary_category"]
+                    parsed["semantic_tags"] = list(set((parsed.get("semantic_tags") or []) + det["semantic_tags"]))
+                if not parsed.get("clean_description_markdown"):
+                    parsed["clean_description_markdown"] = clean_markdown_description(raw_content, title=raw_title)
+                return parsed
+        except Exception as e:
+            print(f"OpenRouter enrichment with {current_model} failed: {e}")
+            continue
+
+    return classify_job_deterministic(raw_title, raw_content)
 
 
 class AIEnrichmentService:

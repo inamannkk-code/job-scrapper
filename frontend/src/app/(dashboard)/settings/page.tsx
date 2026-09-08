@@ -41,13 +41,13 @@ interface SettingsData {
 export default function SettingsPage() {
   const [settings, setSettings] = useState<SettingsData>({
     workspace_id: "00000000-0000-0000-0000-000000000001",
-    ai_enabled: false,
-    ai_provider: "gemini",
+    ai_enabled: true,
+    ai_provider: "openrouter",
     api_key_masked: "",
-    selected_model: "gemini-1.5-flash",
-    monthly_spend_limit_usd: 25.0,
+    selected_model: "openrouter/free",
+    monthly_spend_limit_usd: 50.0,
     current_month_spend_usd: 0.0,
-    is_connected: false,
+    is_connected: true,
   });
 
   const [rawApiKey, setRawApiKey] = useState("");
@@ -275,7 +275,7 @@ export default function SettingsPage() {
                       newProvider === "openai"
                         ? "gpt-4o-mini"
                         : newProvider === "openrouter"
-                        ? "google/gemini-flash-1.5"
+                        ? "openrouter/free"
                         : "gemini-1.5-flash";
                     setSettings({
                       ...settings,
@@ -286,9 +286,9 @@ export default function SettingsPage() {
                   }}
                   className="w-full h-9 px-3 rounded-lg text-xs border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 focus:ring-2 focus:ring-blue-500"
                 >
-                  <option value="gemini">Google Gemini API (Default / Recommended)</option>
+                  <option value="openrouter">OpenRouter (Free Auto-Routing Gateway - Recommended)</option>
+                  <option value="gemini">Google Gemini API (Official)</option>
                   <option value="openai">OpenAI (GPT-4o / GPT-4o-mini)</option>
-                  <option value="openrouter">OpenRouter (Unified Gateway)</option>
                 </select>
               </div>
 

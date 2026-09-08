@@ -573,43 +573,13 @@ async def bulk_actions(
         for j in jobs:
             if folder in j.folders:
                 j.folders.remove(folder)
+    elif action in ["enrich", "ai_enrich"]:
+        return await bulk_enrich_jobs(payload=payload, db=db)
     else:
         raise HTTPException(status_code=400, detail=f"Unsupported bulk action: {payload.action}")
 
     await db.commit()
     return MessageResponse(message=f"Successfully applied action '{payload.action}' to {len(jobs)} jobs.")
-
-
-@router.post("/{id}/enrich", response_model=JobResponse)
-async def enrich_single_job(id: int, db: AsyncSession = Depends(get_db)) -> Any:
-    """Enriches and rewrites a job's description into clean, professional Markdown using OpenRouter AI."""
-    job = await db.get(Job, id)
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
-
-    from app.scrapers.deduplicator import _assign_category_and_tags
-    ai_data = await AIEnrichmentService.enrich_job_with_ai(
-        raw_title=job.title,
-        raw_content=job.description_markdown or job.title,
-        workspace_id=job.workspace_id,
-    )
-    if ai_data:
-        if ai_data.get("clean_description_markdown"):
-            job.description_markdown = ai_data["clean_description_markdown"]
-        if ai_data.get("primary_category"):
-            await _assign_category_and_tags(
-                db=db,
-                workspace_id=job.workspace_id,
-                job=job,
-                primary_category=ai_data.get("primary_category"),
-                semantic_tags=ai_data.get("semantic_tags", []),
-            )
-        job.is_ai_enriched = True
-        job.last_updated_at = datetime.datetime.now(datetime.timezone.utc)
-        await db.commit()
-        await db.refresh(job)
-
-    return await get_job(id, db)
 
 
 @router.post("/bulk/enrich", response_model=MessageResponse)
@@ -649,4 +619,36 @@ async def bulk_enrich_jobs(payload: BulkJobActionRequest, db: AsyncSession = Dep
 
     await db.commit()
     return MessageResponse(message=f"Successfully enriched {enriched_count} of {len(jobs)} jobs with AI.")
+
+
+@router.post("/{id}/enrich", response_model=JobResponse)
+async def enrich_single_job(id: int, db: AsyncSession = Depends(get_db)) -> Any:
+    """Enriches and rewrites a job's description into clean, professional Markdown using OpenRouter AI."""
+    job = await db.get(Job, id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    from app.scrapers.deduplicator import _assign_category_and_tags
+    ai_data = await AIEnrichmentService.enrich_job_with_ai(
+        raw_title=job.title,
+        raw_content=job.description_markdown or job.title,
+        workspace_id=job.workspace_id,
+    )
+    if ai_data:
+        if ai_data.get("clean_description_markdown"):
+            job.description_markdown = ai_data["clean_description_markdown"]
+        if ai_data.get("primary_category"):
+            await _assign_category_and_tags(
+                db=db,
+                workspace_id=job.workspace_id,
+                job=job,
+                primary_category=ai_data.get("primary_category"),
+                semantic_tags=ai_data.get("semantic_tags", []),
+            )
+        job.is_ai_enriched = True
+        job.last_updated_at = datetime.datetime.now(datetime.timezone.utc)
+        await db.commit()
+        await db.refresh(job)
+
+    return await get_job(id, db)
 
