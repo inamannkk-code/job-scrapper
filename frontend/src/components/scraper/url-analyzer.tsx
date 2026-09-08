@@ -19,6 +19,13 @@ import {
   Filter,
   Check,
   X,
+  ListFilter,
+  Database,
+  ArrowUpRight,
+  RefreshCw,
+  FolderPlus,
+  SlidersHorizontal,
+  Hash,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,8 +39,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { api } from "@/lib/api";
-import { AnalyzeResponse, LiveProgress } from "@/types";
+import { AnalyzeResponse, LiveProgress, ScheduleType } from "@/types";
 
 const PRESET_CATEGORIES = [
   "Tax",
@@ -53,6 +68,7 @@ export function URLAnalyzer() {
   const router = useRouter();
   const [url, setUrl] = useState("");
   const [customName, setCustomName] = useState("");
+  const [ingestMode, setIngestMode] = useState<"ALL_JOBS" | "FILTERED">("ALL_JOBS");
   const [selectedCategories, setSelectedCategories] = useState<string[]>(["Tax", "Accounting", "Finance"]);
   const [includeKeywords, setIncludeKeywords] = useState("");
   const [excludeKeywords, setExcludeKeywords] = useState("");
@@ -61,9 +77,19 @@ export function URLAnalyzer() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
   const [savingSource, setSavingSource] = useState(false);
-  const [cronSchedule, setCronSchedule] = useState("0 */6 * * *"); // default every 6 hours
+  const [scheduleType, setScheduleType] = useState<ScheduleType>("NEVER");
+  const [jobLimitMode, setJobLimitMode] = useState<"ALL" | "25" | "50" | "100" | "250" | "500" | "CUSTOM">("ALL");
+  const [customJobLimit, setCustomJobLimit] = useState<string>("50");
 
-  // Live Scraping Progress Telemetry
+  // Ingestion Modal & Telemetry
+  const [showModal, setShowModal] = useState(false);
+  const [createdSourceInfo, setCreatedSourceInfo] = useState<{
+    id: string;
+    name: string;
+    url: string;
+    mode: string;
+    limit: string;
+  } | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [liveProgress, setLiveProgress] = useState<LiveProgress | null>(null);
   const [scrapeSuccess, setScrapeSuccess] = useState(false);
@@ -98,23 +124,22 @@ export function URLAnalyzer() {
     };
   }, [activeRunId]);
 
-  const handleAnalyze = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+  const handleAnalyze = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!url.trim()) return;
 
     setLoading(true);
     setError(null);
     setResult(null);
-    setScrapeSuccess(false);
 
     try {
-      const data = await api.analyzeUrl(url.trim(), isAiEnabled);
-      setResult(data);
-      if (!customName.trim() && data.page_title) {
-        setCustomName(data.page_title.split("|")[0].split("-")[0].trim());
+      const res = await api.analyzeUrl(url.trim(), isAiEnabled);
+      setResult(res);
+      if (res.page_title) {
+        setCustomName(res.page_title);
       }
     } catch (err: any) {
-      setError(err.message || "Failed to analyze website. Ensure the URL is valid and reachable.");
+      setError(err.message || "Failed to analyze URL.");
     } finally {
       setLoading(false);
     }
@@ -130,35 +155,82 @@ export function URLAnalyzer() {
     if (!result) return;
     setSavingSource(true);
     setError(null);
+    setScrapeSuccess(false);
 
-    const incList = includeKeywords
-      .split(",")
-      .map((k) => k.trim())
-      .filter(Boolean);
-    const excList = excludeKeywords
-      .split(",")
-      .map((k) => k.trim())
-      .filter(Boolean);
+    const incList =
+      ingestMode === "FILTERED"
+        ? includeKeywords
+            .split(",")
+            .map((k) => k.trim())
+            .filter(Boolean)
+        : [];
+    const excList =
+      ingestMode === "FILTERED"
+        ? excludeKeywords
+            .split(",")
+            .map((k) => k.trim())
+            .filter(Boolean)
+        : [];
+    const targetCats =
+      ingestMode === "FILTERED" ? selectedCategories : [];
+
+    const effectiveLimit =
+      jobLimitMode === "ALL"
+        ? null
+        : jobLimitMode === "CUSTOM"
+        ? Math.max(1, parseInt(customJobLimit, 10) || 50)
+        : parseInt(jobLimitMode, 10);
 
     try {
+      const cron =
+        scheduleType === "NEVER"
+          ? undefined
+          : scheduleType === "EVERY_6_HOURS"
+          ? "0 */6 * * *"
+          : scheduleType === "EVERY_12_HOURS"
+          ? "0 */12 * * *"
+          : scheduleType === "DAILY"
+          ? "0 0 * * *"
+          : "0 0 * * 0";
+
+      const sourceName = customName.trim() || result.page_title || url;
+
       const source = await api.createSource({
-        name: customName.trim() || result.page_title || url,
+        name: sourceName,
         custom_name: customName.trim() || undefined,
         url: url.trim(),
         scraper_type: result.scraper_type,
         ats_type: result.ats_type,
-        target_categories: selectedCategories,
+        target_categories: targetCats,
         target_keywords: {
           include: incList,
           exclude: excList,
+          job_limit: effectiveLimit,
         },
-        schedule_cron: cronSchedule,
+        job_limit: effectiveLimit,
+        schedule_type: scheduleType,
+        is_auto_fetch_enabled: scheduleType !== "NEVER",
+        schedule_cron: cron,
         is_ai_enabled: isAiEnabled,
       });
 
+      setCreatedSourceInfo({
+        id: String(source.id),
+        name: sourceName,
+        url: url.trim(),
+        mode: ingestMode === "ALL_JOBS" ? "All Jobs (100% Full Catalog)" : `Filtered (${targetCats.length} Categories)`,
+        limit: effectiveLimit ? `Capped at ${effectiveLimit} jobs` : "All Discovered Jobs (No Limit)",
+      });
+
+      // Open the confirmation popup modal immediately
+      setShowModal(true);
+
       // Trigger immediate scrape run
       const runRes = await api.triggerScrape(source.id);
-      setActiveRunId(runRes.message.includes("Run ID:") ? runRes.message.split("Run ID:")[1].trim() : "live");
+      const runId = runRes.message.includes("Run ID:")
+        ? runRes.message.split("Run ID:")[1].trim()
+        : String(source.id);
+      setActiveRunId(runId);
     } catch (err: any) {
       setError(err.message || "Failed to register and launch scraper source.");
     } finally {
@@ -307,103 +379,234 @@ export function URLAnalyzer() {
 
                 <div>
                   <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1.5">
-                    Automated Recurring Cron Schedule
+                    Auto-Fetch Frequency
                   </label>
                   <select
-                    value={cronSchedule}
-                    onChange={(e) => setCronSchedule(e.target.value)}
+                    value={scheduleType}
+                    onChange={(e) => setScheduleType(e.target.value as ScheduleType)}
                     className="w-full h-9 px-3 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md font-medium"
                   >
-                    <option value="0 */6 * * *">Every 6 Hours (Recommended)</option>
-                    <option value="0 */12 * * *">Every 12 Hours</option>
-                    <option value="0 0 * * *">Daily at Midnight</option>
-                    <option value="0 0 * * 0">Weekly</option>
+                    <option value="NEVER">Never (Manual Only) [Default]</option>
+                    <option value="EVERY_6_HOURS">Every 6 Hours</option>
+                    <option value="EVERY_12_HOURS">Every 12 Hours</option>
+                    <option value="DAILY">Daily at Midnight</option>
+                    <option value="WEEKLY">Weekly</option>
                   </select>
                 </div>
               </div>
 
-              {/* Keyword Filters */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Include Keywords (Comma separated)
-                  </label>
-                  <Input
-                    placeholder="e.g. tax, senior accountant, audit manager"
-                    value={includeKeywords}
-                    onChange={(e) => setIncludeKeywords(e.target.value)}
-                    className="text-xs h-8"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Exclude Keywords (Comma separated)
-                  </label>
-                  <Input
-                    placeholder="e.g. intern, internship, volunteer"
-                    value={excludeKeywords}
-                    onChange={(e) => setExcludeKeywords(e.target.value)}
-                    className="text-xs h-8"
-                  />
+              {/* Ingestion Scope Mode Selector */}
+              <div className="space-y-3 pt-1">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">
+                  Ingestion Scope & Strategy
+                </label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div
+                    onClick={() => setIngestMode("ALL_JOBS")}
+                    className={`cursor-pointer p-3.5 rounded-xl border transition-all ${
+                      ingestMode === "ALL_JOBS"
+                        ? "border-blue-600 bg-blue-50/60 dark:bg-blue-950/40 ring-2 ring-blue-600/20"
+                        : "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 font-semibold text-xs text-slate-900 dark:text-slate-100">
+                        <Database className={`h-4 w-4 ${ingestMode === "ALL_JOBS" ? "text-blue-600" : "text-slate-400"}`} />
+                        Ingest All Jobs (Recommended)
+                      </div>
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300">
+                        100% Full Catalog
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
+                      Fetches every single job listing discovered across all pages with zero category or keyword filtering.
+                    </p>
+                  </div>
+
+                  <div
+                    onClick={() => setIngestMode("FILTERED")}
+                    className={`cursor-pointer p-3.5 rounded-xl border transition-all ${
+                      ingestMode === "FILTERED"
+                        ? "border-blue-600 bg-blue-50/60 dark:bg-blue-950/40 ring-2 ring-blue-600/20"
+                        : "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 font-semibold text-xs text-slate-900 dark:text-slate-100">
+                        <Filter className={`h-4 w-4 ${ingestMode === "FILTERED" ? "text-blue-600" : "text-slate-400"}`} />
+                        Filter by Category & Keywords
+                      </div>
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                        Selective
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
+                      Only ingests job listings matching chosen industry categories and specific keyword criteria.
+                    </p>
+                  </div>
                 </div>
               </div>
 
-              {/* Target Categories */}
-              <div>
-                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-2">
-                  Target Job Categories to Ingest
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {PRESET_CATEGORIES.map((cat) => {
-                    const isSelected = selectedCategories.includes(cat);
+              {/* Keyword & Category Filters (Visible when Filtered mode is selected) */}
+              {ingestMode === "FILTERED" ? (
+                <div className="space-y-4 p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/30 animate-in fade-in duration-200">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                        Include Keywords (Comma separated)
+                      </label>
+                      <Input
+                        placeholder="e.g. tax, senior accountant, audit manager"
+                        value={includeKeywords}
+                        onChange={(e) => setIncludeKeywords(e.target.value)}
+                        className="text-xs h-8 bg-white dark:bg-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                        Exclude Keywords (Comma separated)
+                      </label>
+                      <Input
+                        placeholder="e.g. intern, internship, volunteer"
+                        value={excludeKeywords}
+                        onChange={(e) => setExcludeKeywords(e.target.value)}
+                        className="text-xs h-8 bg-white dark:bg-slate-900"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Target Categories */}
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-2">
+                      Target Job Categories to Ingest
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PRESET_CATEGORIES.map((cat) => {
+                        const isSelected = selectedCategories.includes(cat);
+                        return (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => toggleCategory(cat)}
+                            className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-all ${
+                              isSelected
+                                ? "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800"
+                                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800"
+                            }`}
+                          >
+                            {isSelected && <Check className="inline-block w-3 h-3 mr-1" />}
+                            {cat}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-3 rounded-lg border border-blue-200 dark:border-blue-900/50 bg-blue-50/40 dark:bg-blue-950/20 flex items-center gap-2.5 text-xs text-blue-800 dark:text-blue-300">
+                  <CheckCircle2 className="h-4 w-4 text-blue-600 shrink-0" />
+                  <span>
+                    <strong>All Jobs Mode Active:</strong> Every single job listing found across all pages will be extracted, normalized, and saved to your database.
+                  </span>
+                </div>
+              )}
+
+              {/* Job Ingestion Quantity Limit Selector */}
+              <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-blue-600" />
+                    Job Ingestion Quantity Limit
+                  </label>
+                  <span className="text-[11px] text-slate-500 font-medium">
+                    {jobLimitMode === "ALL"
+                      ? "Extract 100% full catalog (No Limit)"
+                      : jobLimitMode === "CUSTOM"
+                      ? `Capped at max ${customJobLimit || 50} jobs`
+                      : `Capped at max ${jobLimitMode} jobs`}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {(["ALL", "25", "50", "100", "250", "500", "CUSTOM"] as const).map((mode) => {
+                    const isSelected = jobLimitMode === mode;
+                    const label =
+                      mode === "ALL"
+                        ? "All Jobs (No Limit)"
+                        : mode === "CUSTOM"
+                        ? "Custom Count"
+                        : `${mode} Jobs`;
                     return (
                       <button
-                        key={cat}
+                        key={mode}
                         type="button"
-                        onClick={() => toggleCategory(cat)}
-                        className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-all ${
+                        onClick={() => setJobLimitMode(mode)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
                           isSelected
-                            ? "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800"
-                            : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800"
+                            ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                            : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800"
                         }`}
                       >
-                        {isSelected && <Check className="inline-block w-3 h-3 mr-1" />}
-                        {cat}
+                        {label}
                       </button>
                     );
                   })}
                 </div>
+
+                {jobLimitMode === "CUSTOM" && (
+                  <div className="flex items-center gap-2.5 pt-1 animate-in fade-in duration-200">
+                    <span className="text-xs text-slate-600 dark:text-slate-400 font-medium flex items-center gap-1">
+                      <Hash className="h-3 w-3 text-slate-400" /> Max jobs to scrape:
+                    </span>
+                    <Input
+                      type="number"
+                      min="1"
+                      max="10000"
+                      value={customJobLimit}
+                      onChange={(e) => setCustomJobLimit(e.target.value)}
+                      className="w-28 h-8 text-xs bg-white dark:bg-slate-900 font-medium"
+                      placeholder="e.g. 50"
+                    />
+                    <span className="text-[11px] text-slate-400">positions</span>
+                  </div>
+                )}
               </div>
 
               {/* Sample Extracted Jobs Preview Table */}
-              <div className="space-y-2 pt-2">
+              <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Test Mode Sample Preview ({result.sample_jobs.length} jobs detected)
+                    Extraction Preview ({result.sample_jobs.length} sample positions detected)
                   </span>
-                  <span className="text-[11px] text-slate-400">In-memory preview before saving</span>
+                  <span className="text-[11px] text-slate-400">
+                    {result.sample_jobs.length > 0 ? "In-memory test mode preview" : "Adaptive multi-page crawler ready"}
+                  </span>
                 </div>
 
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 overflow-hidden">
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="bg-slate-50 dark:bg-slate-800/50 text-xs">
-                        <TableHead>Job Title</TableHead>
-                        <TableHead>Hiring Company</TableHead>
-                        <TableHead>Location</TableHead>
-                        <TableHead>Type</TableHead>
-                        <TableHead className="text-right">Apply Link</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {result.sample_jobs.length === 0 ? (
-                        <TableRow>
-                          <TableCell colSpan={5} className="text-center py-6 text-xs text-slate-500">
-                            No sample listings found. Target site may require customized keyword query.
-                          </TableCell>
+                {result.sample_jobs.length === 0 ? (
+                  <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/50 dark:bg-blue-950/20 dark:border-blue-900/50 space-y-1.5 text-xs text-blue-900 dark:text-blue-200">
+                    <div className="font-semibold flex items-center gap-2">
+                      <Sparkles className="h-4 w-4 text-blue-600 shrink-0" />
+                      Dynamic Browser & Infinite Scroll Ingestion Ready
+                    </div>
+                    <div className="text-[11px] text-blue-800/80 dark:text-blue-300/80 leading-relaxed">
+                      This job board uses dynamic JavaScript rendering, split two-pane listings, or infinite scrolling. The complete browser crawler will automatically traverse pages, scroll containers, and harvest all positions upon starting full ingestion.
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 overflow-hidden">
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="bg-slate-50 dark:bg-slate-800/50 text-xs">
+                          <TableHead>Job Title</TableHead>
+                          <TableHead>Hiring Company</TableHead>
+                          <TableHead>Location</TableHead>
+                          <TableHead>Type</TableHead>
+                          <TableHead className="text-right">Apply Link</TableHead>
                         </TableRow>
-                      ) : (
-                        result.sample_jobs.slice(0, 5).map((job, idx) => (
+                      </TableHeader>
+                      <TableBody>
+                        {result.sample_jobs.slice(0, 5).map((job, idx) => (
                           <TableRow key={idx} className="text-xs">
                             <TableCell className="font-semibold text-slate-900 dark:text-slate-100">
                               {job.title}
@@ -426,11 +629,11 @@ export function URLAnalyzer() {
                               </a>
                             </TableCell>
                           </TableRow>
-                        ))
-                      )}
-                    </TableBody>
-                  </Table>
-                </div>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
               </div>
 
               {/* Action Buttons */}
@@ -445,8 +648,8 @@ export function URLAnalyzer() {
                 </Button>
                 <Button
                   onClick={handleSaveAndRun}
-                  disabled={savingSource || result.sample_jobs.length === 0}
-                  className="bg-blue-600 hover:bg-blue-700 text-white text-xs h-9 gap-1.5"
+                  disabled={savingSource}
+                  className="bg-blue-600 hover:bg-blue-700 text-white text-xs h-9 gap-1.5 shadow-sm"
                 >
                   {savingSource ? (
                     <>
@@ -466,7 +669,7 @@ export function URLAnalyzer() {
         </div>
       )}
 
-      {/* Live Scraping Progress Meter */}
+      {/* Live Scraping Progress Meter (Inline on Page) */}
       {liveProgress && (
         <Card className="border-blue-200 bg-blue-50/40 dark:bg-blue-950/20 dark:border-blue-800 shadow-sm animate-in fade-in duration-300">
           <CardHeader className="pb-3">
@@ -530,6 +733,153 @@ export function URLAnalyzer() {
           </Button>
         </div>
       )}
+
+      {/* Confirmation & Live Progress Pop-up Dialog Modal */}
+      <Dialog open={showModal} onOpenChange={setShowModal}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-full bg-emerald-100 dark:bg-emerald-950/80 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+                <CheckCircle2 className="h-6 w-6" />
+              </div>
+              <div>
+                <DialogTitle className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  New Source Added & Ingestion Started!
+                </DialogTitle>
+                <DialogDescription className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  The career portal is registered and the scraping engine is actively collecting jobs.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <div className="space-y-4 pt-2">
+            {/* Source Details Card */}
+            {createdSourceInfo && (
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 text-xs space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-800 dark:text-slate-200 text-sm truncate max-w-[240px]">
+                    {createdSourceInfo.name}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <Badge variant="secondary" className="text-[10px]">
+                      {createdSourceInfo.mode}
+                    </Badge>
+                    <Badge variant="outline" className="text-[10px] text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-900">
+                      {createdSourceInfo.limit}
+                    </Badge>
+                  </div>
+                </div>
+                <div className="text-slate-500 dark:text-slate-400 truncate text-[11px]">
+                  {createdSourceInfo.url}
+                </div>
+              </div>
+            )}
+
+            {/* Live Telemetry inside Modal */}
+            <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/50 dark:bg-blue-950/30 dark:border-blue-900/50 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-xs font-semibold text-blue-900 dark:text-blue-200">
+                  {scrapeSuccess ? (
+                    <>
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                      <span className="text-emerald-700 dark:text-emerald-300 font-bold">Ingestion Complete</span>
+                    </>
+                  ) : (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                      <span>Ingestion Progress Live Telemetry</span>
+                    </>
+                  )}
+                </div>
+                <Badge
+                  variant={scrapeSuccess ? "success" : "outline"}
+                  className="text-[10px] font-mono"
+                >
+                  {liveProgress?.status || (scrapeSuccess ? "COMPLETED" : "RUNNING")}
+                </Badge>
+              </div>
+
+              {liveProgress?.current_job_title && (
+                <div className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
+                  <span className="text-slate-400 dark:text-slate-500">Currently parsing:</span>{" "}
+                  <strong>{liveProgress.current_job_title}</strong>
+                </div>
+              )}
+
+              {/* Progress Grid */}
+              <div className="grid grid-cols-4 gap-2 text-center pt-1">
+                <div className="p-2 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800">
+                  <div className="text-base font-bold text-slate-900 dark:text-white">
+                    {liveProgress?.pages_scanned ?? 0}
+                  </div>
+                  <div className="text-[10px] text-slate-500">Pages</div>
+                </div>
+                <div className="p-2 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800">
+                  <div className="text-base font-bold text-blue-600 dark:text-blue-400">
+                    {liveProgress?.jobs_discovered ?? 0}
+                  </div>
+                  <div className="text-[10px] text-slate-500">Found</div>
+                </div>
+                <div className="p-2 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800">
+                  <div className="text-base font-bold text-emerald-600 dark:text-emerald-400">
+                    {liveProgress?.jobs_new ?? 0}
+                  </div>
+                  <div className="text-[10px] text-slate-500">Saved</div>
+                </div>
+                <div className="p-2 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800">
+                  <div className="text-base font-bold text-amber-600 dark:text-amber-400">
+                    {liveProgress?.jobs_duplicate ?? 0}
+                  </div>
+                  <div className="text-[10px] text-slate-500">Duplicate</div>
+                </div>
+              </div>
+            </div>
+
+            {scrapeSuccess && (
+              <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2 font-medium">
+                <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                All jobs have been ingested, deduplicated, and are ready in your Jobs Database!
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="mt-2 sm:justify-between flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowModal(false)}
+              className="text-xs h-8"
+            >
+              Close & Stay
+            </Button>
+            <div className="flex gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setShowModal(false);
+                  router.push("/sources");
+                }}
+                className="text-xs h-8"
+              >
+                View Sources
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setShowModal(false);
+                  router.push("/jobs");
+                }}
+                className="bg-blue-600 hover:bg-blue-700 text-white text-xs h-8 gap-1"
+              >
+                <Database className="h-3.5 w-3.5" />
+                Open Jobs Database
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

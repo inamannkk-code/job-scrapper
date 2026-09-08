@@ -127,11 +127,12 @@ async def get_folder_jobs(
         .join(job_folders, job_folders.c.job_id == Job.id)
         .where(job_folders.c.folder_id == folder_id)
         .options(
+            selectinload(Job.source),
             selectinload(Job.category),
             selectinload(Job.subcategory),
             selectinload(Job.folders),
             selectinload(Job.tags),
-            selectinload(Job.job_sources),
+            selectinload(Job.job_sources).selectinload(JobSource.source),
         )
         .order_by(Job.last_updated_at.desc())
         .offset((page - 1) * page_size)

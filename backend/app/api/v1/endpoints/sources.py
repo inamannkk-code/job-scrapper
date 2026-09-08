@@ -1,12 +1,13 @@
 import asyncio
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import distinct, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.telemetry import TelemetryTracker
+from app.models.job import Job, JobStatus
 from app.models.job_source import JobSource
-from app.models.source import HealthStatus, Source, SourceCurrentStatus
+from app.models.source import HealthStatus, ScheduleType, Source, SourceCurrentStatus
 from app.schemas.analyzer import AnalyzeUrlRequest, AnalyzeUrlResponse, SampleExtractedJob
 from app.schemas.common import MessageResponse
 from app.schemas.source import ActiveScrapeRun, SourceCreate, SourceResponse, SourceUpdate
@@ -14,6 +15,14 @@ from app.scrapers.detector import SourceDetector
 from app.workers.tasks import _async_run_source_scrape
 
 router = APIRouter()
+
+SCHEDULE_CRON_MAP = {
+    ScheduleType.NEVER: None,
+    ScheduleType.EVERY_6_HOURS: "0 */6 * * *",
+    ScheduleType.EVERY_12_HOURS: "0 */12 * * *",
+    ScheduleType.DAILY: "0 0 * * *",
+    ScheduleType.WEEKLY: "0 0 * * 0",
+}
 
 
 @router.post("/analyze", response_model=AnalyzeUrlResponse)
@@ -98,10 +107,18 @@ async def list_sources(
     skip: int = 0,
     limit: int = 100,
 ) -> Any:
+    subq = (
+        select(
+            Job.source_id,
+            func.count(distinct(Job.id)).label("cnt")
+        )
+        .where(Job.status != JobStatus.TRASH)
+        .group_by(Job.source_id)
+        .subquery()
+    )
     stmt = (
-        select(Source, func.count(JobSource.id).label("job_count"))
-        .outerjoin(JobSource, JobSource.source_id == Source.id)
-        .group_by(Source.id)
+        select(Source, func.coalesce(subq.c.cnt, 0).label("job_count"))
+        .outerjoin(subq, subq.c.source_id == Source.id)
         .order_by(Source.created_at.desc())
         .offset(skip)
         .limit(limit)
@@ -117,16 +134,47 @@ async def list_sources(
     return response_items
 
 
+
 @router.post("", response_model=SourceResponse)
 async def create_source(
     source_in: SourceCreate,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    # Check if URL already exists
+    schedule_type = source_in.schedule_type or ScheduleType.NEVER
+    if schedule_type == ScheduleType.NEVER:
+        is_auto_fetch = False
+        schedule_cron = None
+    else:
+        is_auto_fetch = True if source_in.is_auto_fetch_enabled is not False else False
+        schedule_cron = source_in.schedule_cron or SCHEDULE_CRON_MAP.get(schedule_type)
+
+    # Check if URL already exists; if so, update parameters and return existing source
     stmt = select(Source).where(Source.url == source_in.url)
     res = await db.execute(stmt)
-    if res.scalar_one_or_none():
-        raise HTTPException(status_code=400, detail="A source with this URL already exists.")
+    existing = res.scalar_one_or_none()
+    if existing:
+        existing.name = source_in.name
+        existing.custom_name = source_in.custom_name or source_in.name
+        existing.target_categories = source_in.target_categories or []
+        existing.target_keywords = source_in.target_keywords or {}
+        existing.schedule_type = schedule_type
+        existing.is_auto_fetch_enabled = is_auto_fetch
+        existing.schedule_cron = schedule_cron
+        existing.is_ai_enabled = source_in.is_ai_enabled
+        if source_in.job_limit is not None:
+            existing.job_limit = source_in.job_limit
+        if source_in.ats_type:
+            existing.ats_type = source_in.ats_type
+        if source_in.scraper_type:
+            existing.scraper_type = source_in.scraper_type
+        await db.commit()
+        await db.refresh(existing)
+
+        job_cnt_stmt = select(func.count(JobSource.id)).where(JobSource.source_id == existing.id)
+        count = (await db.execute(job_cnt_stmt)).scalar() or 0
+        resp = SourceResponse.model_validate(existing)
+        resp.total_jobs = count
+        return resp
 
     source = Source(
         name=source_in.name,
@@ -136,9 +184,12 @@ async def create_source(
         ats_type=source_in.ats_type,
         target_categories=source_in.target_categories or [],
         target_keywords=source_in.target_keywords or {},
-        schedule_cron=source_in.schedule_cron,
+        schedule_type=schedule_type,
+        is_auto_fetch_enabled=is_auto_fetch,
+        schedule_cron=schedule_cron,
         is_ai_enabled=source_in.is_ai_enabled,
         rate_limit_delay_seconds=source_in.rate_limit_delay_seconds or 2.0,
+        job_limit=source_in.job_limit,
         health_status=HealthStatus.HEALTHY,
         current_status=SourceCurrentStatus.IDLE,
     )
@@ -155,20 +206,22 @@ async def get_source(
     source_id: int,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    stmt = (
-        select(Source, func.count(JobSource.id).label("job_count"))
-        .outerjoin(JobSource, JobSource.source_id == Source.id)
-        .where(Source.id == source_id)
-        .group_by(Source.id)
+    subq = (
+        select(
+            func.count(distinct(Job.id))
+        )
+        .where(Job.source_id == source_id, Job.status != JobStatus.TRASH)
     )
-    res = await db.execute(stmt)
-    row = res.first()
-    if not row:
+    cnt_res = await db.execute(subq)
+    count = cnt_res.scalar() or 0
+
+    source = await db.get(Source, source_id)
+    if not source:
         raise HTTPException(status_code=404, detail="Source not found.")
-    source, count = row
     resp = SourceResponse.model_validate(source)
     resp.total_jobs = count
     return resp
+
 
 
 @router.patch("/{source_id}", response_model=SourceResponse)
@@ -182,8 +235,29 @@ async def update_source(
         raise HTTPException(status_code=404, detail="Source not found.")
 
     update_data = source_in.model_dump(exclude_unset=True)
+    if "schedule_type" in update_data:
+        st = update_data["schedule_type"]
+        if st == ScheduleType.NEVER or st == "NEVER":
+            update_data["is_auto_fetch_enabled"] = False
+            update_data["schedule_cron"] = None
+        else:
+            update_data["is_auto_fetch_enabled"] = True
+            if "schedule_cron" not in update_data or not update_data["schedule_cron"]:
+                update_data["schedule_cron"] = SCHEDULE_CRON_MAP.get(st, "0 0 * * *")
+    elif "is_auto_fetch_enabled" in update_data and not update_data["is_auto_fetch_enabled"]:
+        update_data["schedule_type"] = ScheduleType.NEVER
+        update_data["schedule_cron"] = None
+
     for field, val in update_data.items():
         setattr(source, field, val)
+
+    if "custom_name" in update_data or "name" in update_data:
+        new_source_name = source.custom_name or source.name
+        await db.execute(
+            update(Job)
+            .where(Job.source_id == source.id)
+            .values(source_name_cached=new_source_name)
+        )
 
     await db.commit()
     await db.refresh(source)
@@ -214,6 +288,13 @@ async def trigger_source_scrape(
     if not source:
         raise HTTPException(status_code=404, detail="Source not found.")
 
+    import datetime
+    now = datetime.datetime.now(datetime.timezone.utc)
+    source.current_status = SourceCurrentStatus.RUNNING
+    source.last_run_at = now
+    await db.commit()
+    await db.refresh(source)
+
     # Execute directly or in background task
     async def _run_job():
         await _async_run_source_scrape(source_id=source_id)
@@ -223,4 +304,6 @@ async def trigger_source_scrape(
         "status": "queued",
         "message": f"Scrape job triggered for source '{source.custom_name or source.name}'.",
         "source_id": source.id,
+        "last_run_at": source.last_run_at.isoformat() if source.last_run_at else None,
     }
+

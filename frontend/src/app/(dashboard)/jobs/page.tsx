@@ -133,6 +133,7 @@ export default function JobsPage() {
         onPageChange={(p) => setFilters((prev) => ({ ...prev, page: p }))}
         onToggleFavorite={handleToggleFavorite}
         onStatusChange={handleStatusChange}
+        onSourceClick={(sourceId) => setFilters((prev) => ({ ...prev, source_id: sourceId, page: 1 }))}
       />
 
       {/* Floating Bulk Action Bar */}

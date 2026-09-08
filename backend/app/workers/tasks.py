@@ -10,7 +10,7 @@ from app.core.telemetry import TelemetryTracker
 from app.models.export import ExportFormat, ExportHistory, ExportStatus
 from app.models.job import Job
 from app.models.scrape_run import ScrapeRun, ScrapeStatus
-from app.models.source import HealthStatus, Source, SourceCurrentStatus
+from app.models.source import HealthStatus, ScheduleType, Source, SourceCurrentStatus
 from app.scrapers.base import ExtractedJob
 from app.scrapers.deduplicator import upsert_canonical_job
 from app.scrapers.detector import SourceDetector
@@ -72,8 +72,9 @@ async def _async_run_source_scrape(
         start_time = time.time()
         now = datetime.datetime.now(datetime.timezone.utc)
         
-        # Update source status to RUNNING
+        # Update source status to RUNNING and sync last_run_at immediately
         source.current_status = SourceCurrentStatus.RUNNING
+        source.last_run_at = now
         
         scrape_run = ScrapeRun(
             source_id=source_id,
@@ -111,7 +112,19 @@ async def _async_run_source_scrape(
                 rate_limit_delay=source.rate_limit_delay_seconds
             )
             
-            extracted_raw: List[ExtractedJob] = await scraper.scrape(source.url)
+            # Extract configured job limit (if any)
+            job_limit = getattr(source, "job_limit", None)
+            if not job_limit and isinstance(source.target_keywords, dict):
+                job_limit = source.target_keywords.get("job_limit") or source.target_keywords.get("max_jobs")
+
+            try:
+                extracted_raw: List[ExtractedJob] = await scraper.scrape(source.url, job_limit=job_limit)
+            except TypeError:
+                extracted_raw: List[ExtractedJob] = await scraper.scrape(source.url)
+
+            if job_limit and isinstance(job_limit, int) and job_limit > 0:
+                extracted_raw = extracted_raw[:job_limit]
+
             scrape_run.discovered_count = len(extracted_raw)
 
             await TelemetryTracker.update_progress(
@@ -128,16 +141,28 @@ async def _async_run_source_scrape(
                 jobs_duplicate=0,
             )
 
-            # Optional AI enrichment if enabled and confidence is ambiguous
+            # AI enrichment and professional Markdown description formatting
             final_extracted: List[ExtractedJob] = []
-            for item in extracted_raw:
-                if source.is_ai_enabled and item.confidence_score < 0.70:
-                    enriched = await AIEnrichmentService.enrich_job(
-                        raw_text=item.description_markdown or item.title,
-                        current_job=item
-                    )
-                    final_extracted.append(enriched or item)
-                else:
+            if source.is_ai_enabled:
+                sem = asyncio.Semaphore(5)
+                async def _enrich_item(item: ExtractedJob) -> ExtractedJob:
+                    async with sem:
+                        try:
+                            enriched = await AIEnrichmentService.enrich_job(
+                                raw_text=item.description_markdown or item.title,
+                                current_job=item
+                            )
+                            return enriched or item
+                        except Exception:
+                            item.description_markdown = clean_markdown_description(item.description_markdown or "", title=item.title)
+                            return item
+
+                enrich_tasks = [_enrich_item(item) for item in extracted_raw]
+                final_extracted = list(await asyncio.gather(*enrich_tasks))
+            else:
+                for item in extracted_raw:
+                    clean_desc = clean_markdown_description(item.description_markdown or "", title=item.title)
+                    item.description_markdown = clean_desc
                     final_extracted.append(item)
 
             # Pre-filter jobs based on target_categories, target_keywords, and rules
@@ -245,3 +270,61 @@ async def _async_run_source_scrape(
             )
 
             return {"status": "error", "error": str(exc)}
+
+
+@celery_app.task(name="app.workers.tasks.check_and_trigger_scheduled_scrapes")
+def check_and_trigger_scheduled_scrapes():
+    """
+    Celery Beat periodic task:
+    Inspects sources where is_auto_fetch_enabled is True and schedule_type != NEVER,
+    evaluates cron intervals against last_run_at, and queues run_source_scrape_task.
+    """
+    return run_async(_async_check_and_trigger_scheduled_scrapes())
+
+
+async def _async_check_and_trigger_scheduled_scrapes(db_session: Optional[Any] = None) -> Dict[str, Any]:
+    now = datetime.datetime.now(datetime.timezone.utc)
+    triggered: List[int] = []
+
+    async def _process(db):
+        stmt = select(Source).where(
+            Source.is_auto_fetch_enabled.is_(True),
+            Source.schedule_type != ScheduleType.NEVER,
+            Source.health_status != HealthStatus.PAUSED,
+            Source.current_status != SourceCurrentStatus.RUNNING,
+            Source.schedule_cron.isnot(None),
+        )
+        res = await db.execute(stmt)
+        sources = res.scalars().all()
+
+        for src in sources:
+            if not src.schedule_cron:
+                continue
+            try:
+                base_time = src.last_run_at or (now - datetime.timedelta(days=1))
+                if base_time.tzinfo is None:
+                    base_time = base_time.replace(tzinfo=datetime.timezone.utc)
+
+                cron = croniter(src.schedule_cron, base_time)
+                next_run = cron.get_next(datetime.datetime)
+                if next_run.tzinfo is None:
+                    next_run = next_run.replace(tzinfo=datetime.timezone.utc)
+
+                if next_run <= now:
+                    src.current_status = SourceCurrentStatus.QUEUED
+                    db.add(src)
+                    run_source_scrape_task.delay(source_id=src.id)
+                    triggered.append(src.id)
+            except Exception as e:
+                print(f"Error evaluating schedule for source {src.id}: {e}")
+
+        if triggered:
+            await db.commit()
+
+    if db_session is not None:
+        await _process(db_session)
+    else:
+        async with AsyncSessionLocal() as db:
+            await _process(db)
+
+    return {"triggered_count": len(triggered), "source_ids": triggered}

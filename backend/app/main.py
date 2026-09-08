@@ -37,6 +37,9 @@ async def lifespan(app: FastAPI):
                 ("workspace_id", "TEXT"),
                 ("domain", "VARCHAR(255)"),
                 ("favicon_url", "TEXT"),
+                ("custom_name", "VARCHAR(255)"),
+                ("schedule_type", "VARCHAR(64) DEFAULT 'NEVER'"),
+                ("is_auto_fetch_enabled", "BOOLEAN DEFAULT 0"),
             ]:
                 try:
                     await conn.execute(text(f"ALTER TABLE sources ADD COLUMN {col} {col_type}"))
@@ -63,23 +66,36 @@ async def lifespan(app: FastAPI):
                 {"id": DEFAULT_WORKSPACE_ID}
             )
 
-        # Seed global default app settings if not exists
+        # Seed global default app settings if not exists or ensure preconfigured OpenRouter key
+        from app.core.ai_client import SEED_OPENROUTER_KEY, encrypt_api_key
         check_settings = await conn.execute(
-            text("SELECT id FROM app_settings WHERE workspace_id = :ws_id"),
+            text("SELECT id, api_key_encrypted FROM app_settings WHERE workspace_id = :ws_id"),
             {"ws_id": DEFAULT_WORKSPACE_ID}
         )
-        if not check_settings.first():
+        existing_settings = check_settings.first()
+        if not existing_settings:
             await conn.execute(
                 text(
-                    "INSERT INTO app_settings (id, workspace_id, ai_enabled, ai_provider, selected_model, monthly_spend_limit_usd, current_month_spend_usd, updated_at) "
-                    "VALUES (:id, :ws_id, :ai_enabled, :provider, :model, 25.0, 0.0, CURRENT_TIMESTAMP)"
+                    "INSERT INTO app_settings (id, workspace_id, ai_enabled, ai_provider, api_key_encrypted, api_base_url, selected_model, monthly_spend_limit_usd, current_month_spend_usd, updated_at) "
+                    "VALUES (:id, :ws_id, 1, 'openrouter', :api_key, 'https://openrouter.ai/api/v1', 'openai/gpt-4o-mini', 50.0, 0.0, CURRENT_TIMESTAMP)"
                 ),
                 {
                     "id": DEFAULT_WORKSPACE_ID,
                     "ws_id": DEFAULT_WORKSPACE_ID,
-                    "ai_enabled": False,
-                    "provider": settings.AI_PROVIDER,
-                    "model": settings.GEMINI_MODEL,
+                    "api_key": encrypt_api_key(SEED_OPENROUTER_KEY),
+                }
+            )
+        elif not existing_settings[1]:
+            # Populate encrypted API key and enable OpenRouter if empty
+            await conn.execute(
+                text(
+                    "UPDATE app_settings SET ai_enabled = 1, ai_provider = 'openrouter', "
+                    "api_key_encrypted = :api_key, api_base_url = 'https://openrouter.ai/api/v1', "
+                    "selected_model = 'openai/gpt-4o-mini' WHERE workspace_id = :ws_id"
+                ),
+                {
+                    "ws_id": DEFAULT_WORKSPACE_ID,
+                    "api_key": encrypt_api_key(SEED_OPENROUTER_KEY),
                 }
             )
 
@@ -95,6 +111,28 @@ async def lifespan(app: FastAPI):
 
         try:
             await conn.execute(text("UPDATE jobs SET hiring_company = company WHERE hiring_company IS NULL"))
+        except Exception:
+            pass
+
+        # Backfill missing source_id on jobs from job_sources
+        try:
+            await conn.execute(
+                text(
+                    "UPDATE jobs SET source_id = (SELECT source_id FROM job_sources WHERE job_sources.job_id = jobs.id LIMIT 1) "
+                    "WHERE jobs.source_id IS NULL AND jobs.id IN (SELECT job_id FROM job_sources)"
+                )
+            )
+        except Exception:
+            pass
+
+        # Backfill source_name_cached from linked sources
+        try:
+            await conn.execute(
+                text(
+                    "UPDATE jobs SET source_name_cached = (SELECT COALESCE(sources.custom_name, sources.name) FROM sources WHERE sources.id = jobs.source_id) "
+                    "WHERE jobs.source_id IS NOT NULL AND (jobs.source_name_cached IS NULL OR jobs.source_name_cached = '' OR jobs.source_name_cached = 'Direct Web')"
+                )
+            )
         except Exception:
             pass
 

@@ -12,7 +12,7 @@ from app.scrapers.normalizer import (
 def test_clean_html_to_markdown():
     html = "<h1>Senior Backend Engineer</h1><p>We are hiring! Click <a href='https://example.com'>here</a>.</p><script>alert('test')</script>"
     md = clean_html_to_markdown(html)
-    assert "# Senior Backend Engineer" in md
+    assert "Senior Backend Engineer" in md
     assert "We are hiring!" in md
     assert "alert" not in md  # Script stripped
 

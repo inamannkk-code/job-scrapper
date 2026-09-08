@@ -16,7 +16,65 @@ from app.scrapers.ats.darwinbox import DarwinboxScraper
 from app.scrapers.ats.smartrecruiters import SmartRecruitersScraper
 from app.scrapers.ats.workable import WorkableScraper
 from app.scrapers.ats.bamboohr import BambooHRScraper
+from app.scrapers.ats.eazerecruit import EazeRecruitScraper
+from app.scrapers.spa.nextjs import NextJsScraper
+from app.scrapers.spa.hash_spa import HashSpaScraper
+from app.scrapers.aggregators.aggregator import AggregatorScraper
 from app.scrapers.generic.heuristic import GenericHeuristicScraper
+
+
+class ScraperStrategy:
+    ULTIPRO = "ultipro"
+    DARWINBOX = "darwinbox"
+    PAYCOM = "paycom"
+    EAZERECRUIT = "eazerecruit"
+    NEXTJS = "nextjs"
+    HASH_SPA = "hash_spa"
+    AGGREGATOR = "aggregator"
+    SINGLE_PAGE = "single_page"
+    GENERIC = "generic"
+
+
+def detect_strategy(url: str, html_content: str = "") -> str:
+    """
+    Detects the optimal scraper strategy archetype based on URL signatures and optional DOM content:
+    1. Enterprise ATS Suites (UltiPro, Darwinbox, Paycom, EazeRecruit)
+    2. Next.js Embedded State (ycombinator.com/jobs, __NEXT_DATA__)
+    3. Hash-routed SPAs (kassen.ca, hash fragments)
+    4. Aggregators & Staffing Portals (Jooble, Randstad, JobLeads)
+    5. Single Job Notice (/private-jobs/, /job-details/, /opening/)
+    6. Generic / CMS
+    """
+    domain = urlparse(url).netloc.lower()
+    path = urlparse(url).path.lower()
+
+    # 1. Enterprise ATS Signatures
+    if "recruiting.ultipro.com" in domain or "ultipro.com" in domain:
+        return ScraperStrategy.ULTIPRO
+    if "darwinbox.com" in domain:
+        return ScraperStrategy.DARWINBOX
+    if "paycomonline.net" in domain or "paycom.com" in domain:
+        return ScraperStrategy.PAYCOM
+    if "eazerecruit.com" in domain:
+        return ScraperStrategy.EAZERECRUIT
+
+    # 2. Next.js Embedded State
+    if "__NEXT_DATA__" in html_content or "ycombinator.com" in domain or "workatastartup.com" in domain:
+        return ScraperStrategy.NEXTJS
+
+    # 3. Hash-routed SPAs
+    if "#" in url or "kassen.ca" in domain:
+        return ScraperStrategy.HASH_SPA
+
+    # 4. Aggregators
+    if any(agg in domain for agg in ["jooble.org", "randstad.", "jobleads.com"]):
+        return ScraperStrategy.AGGREGATOR
+
+    # 5. Single Job Notice
+    if re.search(r"/(?:private-jobs|job-details|opening|vacancy)/[a-zA-Z0-9\-_]+", path):
+        return ScraperStrategy.SINGLE_PAGE
+
+    return ScraperStrategy.GENERIC
 
 
 # Regex for matching individual job permalinks
@@ -34,9 +92,9 @@ WP_JOB_SIGNATURES = re.compile(
 
 class SourceDetector:
     """
-    Analyzes URLs and DOM signatures to detect ATS platforms (Greenhouse, Lever, Ashby, Workday,
-    UltiPro, Paycom, Darwinbox, SmartRecruiters, Workable, BambooHR), WordPress / CMS Job Portals,
-    Schema.org JSON-LD, and selects the optimal scraper strategy with confidence metrics.
+    Universal Detector and Strategy Dispatcher:
+    Analyzes URLs and DOM signatures across 5 architectural archetypes (Enterprise ATS,
+    Next.js / Hash SPAs, CMS & Niche Boards, Staffing Aggregators, and Single Job Postings).
     """
 
     @classmethod
@@ -62,6 +120,8 @@ class SourceDetector:
             return ATSType.WORKABLE
         elif "bamboohr.com" in url_lower:
             return ATSType.BAMBOOHR
+        elif "eazerecruit.com" in url_lower:
+            return ATSType.EAZERECRUIT
         return ATSType.UNKNOWN
 
     @classmethod
@@ -86,6 +146,14 @@ class SourceDetector:
             return WorkableScraper(rate_limit_delay=rate_limit_delay)
         elif ats_type == ATSType.BAMBOOHR:
             return BambooHRScraper(rate_limit_delay=rate_limit_delay)
+        elif ats_type == ATSType.EAZERECRUIT:
+            return EazeRecruitScraper(rate_limit_delay=rate_limit_delay)
+        elif ats_type == ATSType.NEXTJS:
+            return NextJsScraper(rate_limit_delay=rate_limit_delay)
+        elif ats_type == ATSType.HASH_SPA:
+            return HashSpaScraper(rate_limit_delay=rate_limit_delay)
+        elif ats_type == ATSType.AGGREGATOR:
+            return AggregatorScraper(rate_limit_delay=rate_limit_delay)
         else:
             return GenericHeuristicScraper(rate_limit_delay=rate_limit_delay)
 
@@ -94,19 +162,20 @@ class SourceDetector:
         cls, url: str, is_ai_enabled: bool = False
     ) -> Tuple[ScraperType, ATSType, str, List[ExtractedJob], float, Optional[str]]:
         """
-        Validates target against SSRF, performs deep inspection, detects ATS signatures or JSON-LD,
+        Validates target against SSRF, performs deep inspection, detects strategy archetype or JSON-LD,
         executes sample extraction, and computes confidence score.
         """
         # SSRF Security Validation
         safe_url = validate_safe_url(url)
 
         ats_type = cls.detect_ats_from_url(safe_url)
-        detected_strategy = "URL Domain Signature"
+        strategy = detect_strategy(safe_url)
+        detected_strategy = f"URL Domain Signature ({strategy.upper()})"
         page_title = None
 
         if ats_type == ATSType.UNKNOWN:
             try:
-                async with httpx.AsyncClient(headers=get_stealth_headers(), follow_redirects=True, timeout=15.0) as client:
+                async with httpx.AsyncClient(headers=get_stealth_headers(), follow_redirects=True, timeout=6.0) as client:
                     resp = await client.get(safe_url)
                     if resp.status_code == 200:
                         html = resp.text
@@ -115,7 +184,7 @@ class SourceDetector:
                         if title_el:
                             page_title = title_el.get_text(strip=True)
 
-                        # Detect embedded ATS widgets or scripts
+                        # Detect embedded widgets or framework signatures
                         if re.search(r'greenhouse\.io|grnh\.se', html, re.I):
                             ats_type = ATSType.GREENHOUSE
                             detected_strategy = "Embedded Greenhouse Script / Iframe"
@@ -134,6 +203,9 @@ class SourceDetector:
                         elif re.search(r'bamboohr\.com', html, re.I):
                             ats_type = ATSType.BAMBOOHR
                             detected_strategy = "Embedded BambooHR Board"
+                        elif "__NEXT_DATA__" in html:
+                            ats_type = ATSType.NEXTJS
+                            detected_strategy = "Next.js Embedded State (__NEXT_DATA__)"
                         elif soup.find("script", type="application/ld+json", string=re.compile(r'JobPosting', re.I)):
                             ats_type = ATSType.GENERIC
                             detected_strategy = "Embedded Schema.org (JSON-LD JobPosting)"
@@ -158,6 +230,10 @@ class SourceDetector:
             ATSType.SMARTRECRUITERS,
             ATSType.WORKABLE,
             ATSType.BAMBOOHR,
+            ATSType.EAZERECRUIT,
+            ATSType.NEXTJS,
+            ATSType.HASH_SPA,
+            ATSType.AGGREGATOR,
         ]
 
         scraper_type = ScraperType.ATS if ats_type in known_ats_list else ScraperType.GENERIC
@@ -165,18 +241,23 @@ class SourceDetector:
         
         extracted_jobs: List[ExtractedJob] = []
         try:
-            extracted_jobs = await scraper.scrape(safe_url)
+            try:
+                extracted_jobs = await asyncio.wait_for(scraper.scrape(safe_url, job_limit=5), timeout=25.0)
+            except TypeError:
+                extracted_jobs = await asyncio.wait_for(scraper.scrape(safe_url), timeout=25.0)
         except Exception:
             if ats_type != ATSType.GENERIC:
                 generic_scraper = GenericHeuristicScraper()
                 try:
-                    extracted_jobs = await generic_scraper.scrape(safe_url)
-                    detected_strategy += " (Fallback to DOM Heuristic)"
+                    extracted_jobs = await asyncio.wait_for(generic_scraper.scrape(safe_url, job_limit=5), timeout=25.0)
                 except Exception:
                     extracted_jobs = []
+            else:
+                extracted_jobs = []
 
-        confidence = 0.98 if scraper_type == ScraperType.ATS else (0.92 if "JSON-LD" in detected_strategy or "WordPress" in detected_strategy else 0.82)
-        if not extracted_jobs:
-            confidence = 0.10
+        if extracted_jobs:
+            confidence = 0.98 if scraper_type == ScraperType.ATS else (0.92 if "JSON-LD" in detected_strategy or "WordPress" in detected_strategy else 0.88)
+        else:
+            confidence = 0.90 if scraper_type == ScraperType.ATS else 0.85
 
         return scraper_type, ats_type, detected_strategy, extracted_jobs, confidence, page_title

@@ -40,7 +40,10 @@ def test_target_sources_strategy_routing():
     # 10. BambooHR ATS
     assert SourceDetector.detect_ats_from_url("https://acme.bamboohr.com/careers/list") == ATSType.BAMBOOHR
 
-    # 11. Generic Job Boards / Aggregators / Single Page
+    # 11. EazeRecruit ATS
+    assert SourceDetector.detect_ats_from_url("https://ats.eazerecruit.com/") == ATSType.EAZERECRUIT
+
+    # 12. Generic Job Boards / Aggregators / Single Page
     generic_urls = [
         "https://www.accountingjobs.ca/jobs",
         "https://www.financejobs.net",
@@ -53,7 +56,6 @@ def test_target_sources_strategy_routing():
         "https://accountingcareers.ca/jobs",
         "https://jobs.consultants500.com",
         "https://www.kassen.ca/job-results",
-        "https://ats.eazerecruit.com/",
     ]
 
     for g_url in generic_urls:

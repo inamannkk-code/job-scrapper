@@ -15,12 +15,14 @@ import {
   DollarSign,
   AlertCircle,
   HelpCircle,
+  Clock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api";
+import { getUserTimezone, setUserTimezone, formatDate } from "@/lib/utils";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api/v1";
 
@@ -54,11 +56,37 @@ export default function SettingsPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [selectedTimezone, setSelectedTimezone] = useState<string>("auto");
+  const [currentTimePreview, setCurrentTimePreview] = useState<string>("");
+  const [effectiveTz, setEffectiveTz] = useState<string>("UTC");
+  const [browserTz, setBrowserTz] = useState<string>("");
+  const [mounted, setMounted] = useState<boolean>(false);
   const [testResult, setTestResult] = useState<{
     valid: boolean;
     latency_ms?: number;
     error?: string;
   } | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+    if (typeof window !== "undefined") {
+      try {
+        setBrowserTz(Intl.DateTimeFormat().resolvedOptions().timeZone || "");
+      } catch {}
+      const saved = localStorage.getItem("job_scraper_timezone") || "auto";
+      setSelectedTimezone(saved);
+      const active = getUserTimezone();
+      setEffectiveTz(active);
+      setCurrentTimePreview(formatDate(new Date().toISOString(), active));
+    }
+    const timer = setInterval(() => {
+      const active = getUserTimezone();
+      setEffectiveTz(active);
+      setCurrentTimePreview(formatDate(new Date().toISOString(), active));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [selectedTimezone]);
+
 
   useEffect(() => {
     fetchSettings();
@@ -423,6 +451,75 @@ export default function SettingsPage() {
                 </div>
               </div>
             </div>
+          </CardContent>
+        </Card>
+
+        {/* Timezone & Localization Preferences */}
+        <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
+          <CardHeader className="pb-3">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
+                <Clock className="h-5 w-5" />
+              </div>
+              <div>
+                <CardTitle className="text-base font-semibold">Timezone & Timestamp Synchronization</CardTitle>
+                <CardDescription className="text-xs">
+                  Set the global display timezone used for all scraping execution logs, live monitors, and export timestamps.
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Display Timezone
+                </label>
+                <select
+                  value={selectedTimezone}
+                  onChange={(e) => {
+                    const tz = e.target.value;
+                    setSelectedTimezone(tz);
+                    setUserTimezone(tz);
+                  }}
+                  className="w-full h-9 px-3 rounded-lg text-xs border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 focus:ring-2 focus:ring-blue-500 font-medium"
+                >
+                  <option value="auto">🌐 Auto-detect Browser Local {mounted && browserTz ? `(${browserTz})` : ""}</option>
+                  <option value="Asia/Kolkata">🇮🇳 Asia/Kolkata (IST, UTC+5:30 - India)</option>
+                  <option value="UTC">⏱️ UTC (Coordinated Universal Time)</option>
+                  <option value="America/New_York">🇺🇸 America/New_York (EST/EDT, Eastern US & Canada)</option>
+                  <option value="America/Chicago">🇺🇸 America/Chicago (CST/CDT, Central US & Canada)</option>
+                  <option value="America/Denver">🇺🇸 America/Denver (MST/MDT, Mountain US & Canada)</option>
+                  <option value="America/Los_Angeles">🇺🇸 America/Los_Angeles (PST/PDT, Pacific US & Canada)</option>
+                  <option value="America/Toronto">🇨🇦 America/Toronto (Eastern Canada)</option>
+                  <option value="America/Vancouver">🇨🇦 America/Vancouver (Pacific Canada)</option>
+                  <option value="Europe/London">🇬🇧 Europe/London (GMT/BST - UK)</option>
+                  <option value="Europe/Paris">🇪🇺 Europe/Paris (CET/CEST - Central Europe)</option>
+                  <option value="Asia/Dubai">🇦🇪 Asia/Dubai (GST, UTC+4 - UAE)</option>
+                  <option value="Asia/Singapore">🇸🇬 Asia/Singapore (SGT, UTC+8)</option>
+                  <option value="Asia/Tokyo">🇯🇵 Asia/Tokyo (JST, UTC+9 - Japan)</option>
+                  <option value="Australia/Sydney">🇦🇺 Australia/Sydney (AEST/AEDT)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Current Clock Preview
+                </label>
+                <div className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 flex items-center justify-between text-xs">
+                  <span className="font-mono text-slate-800 dark:text-slate-200 font-semibold flex items-center gap-1.5">
+                    <Clock className="h-3.5 w-3.5 text-blue-500" />
+                    {currentTimePreview}
+                  </span>
+                  <Badge variant="outline" className="text-[10px] font-mono">
+                    {effectiveTz}
+                  </Badge>
+                </div>
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Timestamps in Jobs table, Sources status, Scrape Runs, and Activity logs will immediately adapt to this time standard.
+            </p>
           </CardContent>
         </Card>
 

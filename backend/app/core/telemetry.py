@@ -50,12 +50,16 @@ class TelemetryTracker:
             "updated_at": time.time(),
         }
 
-        # Store in-memory
+        # Store in-memory with multi-key index for instant client lookup
         _IN_MEMORY_TELEMETRY[str(run_id)] = data
+        _IN_MEMORY_TELEMETRY[str(source_id)] = data
+        _IN_MEMORY_TELEMETRY[f"source_{source_id}"] = data
         if status == "RUNNING":
             _ACTIVE_RUNS[str(run_id)] = data
+            _ACTIVE_RUNS[str(source_id)] = data
         else:
             _ACTIVE_RUNS.pop(str(run_id), None)
+            _ACTIVE_RUNS.pop(str(source_id), None)
 
         # Store in Redis if available
         client = await cls.get_redis_client()

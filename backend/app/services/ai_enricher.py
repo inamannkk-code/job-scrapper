@@ -1,16 +1,152 @@
 import json
 import re
-from typing import Optional, Dict, Any
-from app.core.ai_client import AIClientService
+from typing import Optional, Dict, Any, List
+from app.core.ai_client import AIClientService, get_ai_client
 from app.scrapers.base import ExtractedJob
+from app.scrapers.normalizer import (
+    clean_extracted_title,
+    clean_markdown_description,
+    normalize_location,
+    normalize_remote_type,
+    normalize_salary,
+)
+
+SYSTEM_PROMPT = """You are an expert technical recruiter and professional copywriter.
+Given a raw job title and description, extract structured metadata and rewrite the job description into clean, well-formatted, professional text.
+
+Formatting Instructions for `clean_description_markdown`:
+1. DO NOT use '#' symbols anywhere. Instead, use bold text for section headings:
+   - **About the Role** (Summary / Overview paragraph)
+   - **Key Responsibilities** (Bullet points using '• ')
+   - **Qualifications & Requirements** (Bullet points using '• ')
+   - **Additional Details** (Working hours, location, shift if specified)
+2. Use point bullets with '• ' for lists (DO NOT use '*' or '-').
+3. DO NOT include raw header noise, repetitive titles, share links, apply button text, dead links, or code prefixes.
+4. DO NOT include replacement symbols (like \ufffd) or corrupted hyphens.
+5. Ensure clean line breaks between paragraphs and bullet lists.
+
+Return ONLY a valid JSON object matching this schema:
+{
+  "title": "Clean standardized job title without single-letter hyphens or code prefixes",
+  "hiring_company": "Hiring company name if mentioned, otherwise leave empty",
+  "location": "Standardized location (e.g. Mumbai, India)",
+  "remote_type": "ONSITE" | "HYBRID" | "REMOTE",
+  "salary_raw": "Compensation text or 'Best in industry'",
+  "primary_category": "Top-level domain: Sales | Accounting | Tax | Finance | Engineering | IT | Operations | HR | Legal",
+  "semantic_tags": ["Array of keywords and broader parent categories, e.g. ['Sales', 'Furnishing', 'Business Development']"],
+  "clean_description_markdown": "Clean, polished text with bold section titles (**Title**) and point bullets (• )"
+}
+"""
+
+
+def classify_job_deterministic(title: str, text: Optional[str] = None) -> Dict[str, Any]:
+    """Fallback deterministic keyword classifier mapping roles to standard domains and semantic tags."""
+    combined = f"{title} {text or ''}".lower()
+    clean_text = clean_markdown_description(text or "", title=title)
+    
+    if any(k in combined for k in ["transfer pricing", "direct tax", "indirect tax", "taxation", "tax manager", "tax executive", "gst", "corporate tax"]):
+        return {
+            "title": clean_extracted_title(title),
+            "primary_category": "Tax",
+            "semantic_tags": ["Tax", "Finance", "Accounting", "Corporate Tax", "Direct Tax", "Transfer Pricing"],
+            "clean_description_markdown": clean_text,
+        }
+    elif any(k in combined for k in ["credit controller", "credit control", "credit management", "accounts payable", "accounts receivable", "audit", "internal audit", "bookkeeper", "bookkeeping", "finance", "financial", "treasury"]):
+        tags = ["Finance", "Accounting"]
+        if "credit" in combined:
+            tags.extend(["Credit Control", "Banking", "Collections"])
+        if "audit" in combined:
+            tags.extend(["Audit", "Internal Audit", "Risk Management"])
+        if "bookkeep" in combined:
+            tags.extend(["Bookkeeping", "General Ledger"])
+        return {
+            "title": clean_extracted_title(title),
+            "primary_category": "Finance",
+            "semantic_tags": tags,
+            "clean_description_markdown": clean_text,
+        }
+    elif any(k in combined for k in ["sage intacct", "erp", "sap", "oracle netsuite", "salesforce", "systems specialist", "it procurement"]):
+        return {
+            "title": clean_extracted_title(title),
+            "primary_category": "IT",
+            "semantic_tags": ["IT", "Finance", "ERP", "Financial Systems", "Software"],
+            "clean_description_markdown": clean_text,
+        }
+    elif any(k in combined for k in ["software", "developer", "engineer", "frontend", "backend", "full stack", "react", "python", "devops"]):
+        return {
+            "title": clean_extracted_title(title),
+            "primary_category": "Engineering",
+            "semantic_tags": ["Engineering", "Software", "Development", "IT"],
+            "clean_description_markdown": clean_text,
+        }
+    elif any(k in combined for k in ["business development", "sales", "account executive", "growth", "bdr", "sdr", "fabric", "furnishing"]):
+        return {
+            "title": clean_extracted_title(title),
+            "primary_category": "Sales",
+            "semantic_tags": ["Sales", "Business Development", "Commercial"],
+            "clean_description_markdown": clean_text,
+        }
+    elif any(k in combined for k in ["customer support", "customer success", "support executive", "client service"]):
+        return {
+            "title": clean_extracted_title(title),
+            "primary_category": "Operations",
+            "semantic_tags": ["Operations", "Customer Support", "Service Delivery"],
+            "clean_description_markdown": clean_text,
+        }
+    
+    return {
+        "title": clean_extracted_title(title),
+        "primary_category": "General",
+        "semantic_tags": ["General"],
+        "clean_description_markdown": clean_text,
+    }
+
+
+async def enrich_job_with_ai(raw_title: str, raw_content: str, workspace_id: Optional[str] = None) -> Dict[str, Any]:
+    client, model = await get_ai_client(workspace_id)
+    if not client:
+        return classify_job_deterministic(raw_title, raw_content)
+
+    try:
+        response = await client.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": f"Title: {raw_title}\n\nJob Content:\n{raw_content[:4000]}"}
+            ],
+            response_format={"type": "json_object"},
+            temperature=0.1
+        )
+        content = response.choices[0].message.content
+        if content:
+            parsed = json.loads(content)
+            if not parsed.get("primary_category"):
+                det = classify_job_deterministic(raw_title, raw_content)
+                parsed["primary_category"] = det["primary_category"]
+                parsed["semantic_tags"] = list(set((parsed.get("semantic_tags") or []) + det["semantic_tags"]))
+            if not parsed.get("clean_description_markdown"):
+                parsed["clean_description_markdown"] = clean_markdown_description(raw_content, title=raw_title)
+            return parsed
+        return classify_job_deterministic(raw_title, raw_content)
+    except Exception as e:
+        print(f"OpenRouter enrichment failed: {e}")
+        return classify_job_deterministic(raw_title, raw_content)
 
 
 class AIEnrichmentService:
     """
-    Provider-Agnostic AI Enrichment & Fallback Parsing Layer.
-    Delegates to the active configured provider (OpenRouter, OpenAI, Gemini) via AIClientService.
-    Strictly opt-in: operates only when an API key is configured and AI is enabled.
+    Provider-Agnostic AI Enrichment & Semantic Classification Layer.
+    Delegates to OpenRouter AI via AIClientService when active, with deterministic fallback.
     """
+
+    @classmethod
+    async def enrich_job_with_ai(
+        cls,
+        raw_title: str,
+        raw_content: str,
+        workspace_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        return await enrich_job_with_ai(raw_title, raw_content, workspace_id)
 
     @classmethod
     async def enrich_job(
@@ -19,71 +155,48 @@ class AIEnrichmentService:
         current_job: Optional[ExtractedJob] = None,
         workspace_id: Optional[str] = None
     ) -> Optional[ExtractedJob]:
-        provider = await AIClientService.get_active_provider(workspace_id)
-        if not provider:
+        raw_title = current_job.title if current_job else ""
+        content_to_enrich = raw_text or (current_job.description_markdown if current_job else "")
+        ai_data = await enrich_job_with_ai(raw_title, content_to_enrich, workspace_id)
+        if not ai_data:
             return current_job
 
-        prompt = (
-            "You are an expert HR and recruitment data extraction engine. "
-            "Extract structured information from this job posting text into a valid JSON object with the following keys:\n"
-            "- title: string\n"
-            "- company: string\n"
-            "- location: string\n"
-            "- remote_type: 'REMOTE' | 'HYBRID' | 'ONSITE' | 'UNKNOWN'\n"
-            "- employment_type: string\n"
-            "- experience_level: 'ENTRY' | 'MID' | 'SENIOR' | 'LEAD' | 'EXECUTIVE' | 'UNKNOWN'\n"
-            "- salary_min: number or null\n"
-            "- salary_max: number or null\n"
-            "- salary_currency: string (e.g. 'CAD', 'USD', 'INR', 'GBP', 'EUR')\n"
-            "- summary_markdown: string\n\n"
-            f"Job Posting Text:\n{raw_text[:5000]}\n\n"
-            "Output ONLY valid JSON:"
+        title = clean_extracted_title(ai_data.get("title") or (current_job.title if current_job else "Untitled Position"))
+        hiring_comp = ai_data.get("hiring_company") or (current_job.company if current_job else "Unknown Company")
+        location = ai_data.get("location") or (current_job.location if current_job else "Mumbai, India")
+        remote_type = ai_data.get("remote_type") or (current_job.remote_type if current_job else "ONSITE")
+        salary_raw = ai_data.get("salary_raw") or (current_job.salary_raw if current_job else None)
+        primary_cat = ai_data.get("primary_category") or "Finance"
+        tags = ai_data.get("semantic_tags") or []
+        clean_desc = ai_data.get("clean_description_markdown") or clean_markdown_description(content_to_enrich, title=title)
+
+        country, state, city = normalize_location(location)
+        sal_min, sal_max, curr, sal_cleaned = normalize_salary(salary_raw)
+
+        meta = (current_job.extracted_metadata if current_job else {}).copy()
+        meta.update({
+            "ai_enriched": True,
+            "primary_category": primary_cat,
+            "semantic_tags": tags,
+        })
+
+        return ExtractedJob(
+            title=title,
+            company=hiring_comp,
+            location=location,
+            country=country,
+            state=state,
+            city=city,
+            remote_type=normalize_remote_type(f"{title} {location} {remote_type}"),
+            employment_type=current_job.employment_type if current_job else "FULL_TIME",
+            experience_level=current_job.experience_level if current_job else "MID",
+            salary_min=sal_min or (current_job.salary_min if current_job else None),
+            salary_max=sal_max or (current_job.salary_max if current_job else None),
+            salary_currency=curr,
+            salary_raw=sal_cleaned or salary_raw,
+            description_markdown=clean_desc,
+            apply_url=current_job.apply_url if current_job else "",
+            external_job_id=current_job.external_job_id if current_job else None,
+            confidence_score=0.99,
+            extracted_metadata=meta,
         )
-
-        system_prompt = (
-            "You are a recruitment structured data extraction assistant. "
-            "Return only valid JSON adhering strictly to the requested schema."
-        )
-
-        try:
-            raw_json = await provider.generate_completion(
-                prompt=prompt,
-                system_prompt=system_prompt,
-                json_mode=True,
-                temperature=0.1,
-            )
-            if not raw_json or not raw_json.strip():
-                return current_job
-
-            clean_json_str = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_json.strip(), flags=re.MULTILINE)
-            data = json.loads(clean_json_str)
-
-            title = data.get("title") or (current_job.title if current_job else "Untitled Position")
-            company = data.get("company") or (current_job.company if current_job else "Unknown Company")
-            sal_min = data.get("salary_min")
-            sal_max = data.get("salary_max")
-            sal_curr = data.get("salary_currency") or "USD"
-            sal_raw = f"{sal_min} - {sal_max} {sal_curr}" if sal_min and sal_max else None
-
-            return ExtractedJob(
-                title=title,
-                company=company,
-                location=data.get("location") or (current_job.location if current_job else "Remote"),
-                remote_type=data.get("remote_type") or "UNKNOWN",
-                employment_type=data.get("employment_type"),
-                experience_level=data.get("experience_level") or "UNKNOWN",
-                salary_min=float(sal_min) if sal_min else None,
-                salary_max=float(sal_max) if sal_max else None,
-                salary_currency=sal_curr,
-                salary_raw=sal_raw or (current_job.salary_raw if current_job else None),
-                description_markdown=data.get("summary_markdown") or (current_job.description_markdown if current_job else raw_text),
-                apply_url=current_job.apply_url if current_job else "",
-                confidence_score=0.99,
-                extracted_metadata={
-                    "ai_enriched": True,
-                    "provider": provider.provider_name,
-                    "model": provider.model,
-                }
-            )
-        except Exception:
-            return current_job

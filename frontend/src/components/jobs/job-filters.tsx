@@ -13,6 +13,7 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/a
 interface SourceFilterItem {
   source_id: number;
   name: string;
+  custom_name?: string | null;
   domain?: string | null;
   favicon_url?: string | null;
   job_count: number;
@@ -43,11 +44,41 @@ export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps
     api.getFolders().then(setFolders).catch(() => {});
     api.getCategories().then(setCategories).catch(() => {});
     
-    // Fetch distinct scraped sources
-    fetch(`${API_BASE_URL}/jobs/filters/sources`)
-      .then((res) => (res.ok ? res.json() : []))
-      .then(setSources)
-      .catch(() => {});
+    // Fetch distinct scraped sources with custom alias/name and job counts
+    api
+      .getFilterSources()
+      .then((data) => {
+        if (data && data.length > 0) {
+          setSources(data);
+        } else {
+          api.getSources().then((sList) => {
+            setSources(
+              sList.map((s) => ({
+                source_id: s.id,
+                name: s.custom_name || s.name,
+                custom_name: s.custom_name,
+                job_count: s.total_jobs || 0,
+                domain: (s as any).domain,
+                favicon_url: (s as any).favicon_url,
+              }))
+            );
+          }).catch(() => {});
+        }
+      })
+      .catch(() => {
+        api.getSources().then((sList) => {
+          setSources(
+            sList.map((s) => ({
+              source_id: s.id,
+              name: s.custom_name || s.name,
+              custom_name: s.custom_name,
+              job_count: s.total_jobs || 0,
+              domain: (s as any).domain,
+              favicon_url: (s as any).favicon_url,
+            }))
+          );
+        }).catch(() => {});
+      });
   }, []);
 
   const handleChange = (key: string, value: any) => {
@@ -110,10 +141,10 @@ export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps
               }
               className="w-full h-9 px-3 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md font-medium text-slate-700 dark:text-slate-300 truncate"
             >
-              <option value="ALL">All Scraped Portals</option>
+              <option value="ALL">All Scraped Sources / Portals</option>
               {sources.map((s) => (
                 <option key={s.source_id} value={s.source_id}>
-                  {s.name} ({s.job_count})
+                  {s.custom_name || s.name} ({s.job_count})
                 </option>
               ))}
             </select>

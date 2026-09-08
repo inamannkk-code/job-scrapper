@@ -82,6 +82,20 @@ export const api = {
     });
     return fetcher<PaginatedResponse<Job>>(`/jobs?${query.toString()}`);
   },
+  getFilterSources: () =>
+    fetcher<
+      Array<{
+        source_id: number;
+        name: string;
+        custom_name?: string | null;
+        original_name?: string | null;
+        domain?: string | null;
+        favicon_url?: string | null;
+        job_count: number;
+      }>
+    >("/jobs/filters/sources"),
+  getFilterCompanies: () =>
+    fetcher<Array<{ company: string; count: number }>>("/jobs/filters/companies"),
   getJob: (id: number) => fetcher<Job>(`/jobs/${id}`),
   updateJob: (id: number, data: Partial<Job>) =>
     fetcher<Job>(`/jobs/${id}`, {

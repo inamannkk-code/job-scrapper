@@ -1,7 +1,7 @@
 import datetime
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict
-from app.models.source import ATSType, HealthStatus, ScraperType, SourceCurrentStatus
+from app.models.source import ATSType, HealthStatus, ScheduleType, ScraperType, SourceCurrentStatus
 
 
 class SourceBase(BaseModel):
@@ -12,9 +12,12 @@ class SourceBase(BaseModel):
     ats_type: Optional[ATSType] = ATSType.UNKNOWN
     target_categories: Optional[List[str]] = []
     target_keywords: Optional[Dict[str, Any]] = None
+    schedule_type: Optional[ScheduleType] = ScheduleType.NEVER
+    is_auto_fetch_enabled: Optional[bool] = False
     schedule_cron: Optional[str] = None
     is_ai_enabled: Optional[bool] = False
     rate_limit_delay_seconds: Optional[float] = 2.0
+    job_limit: Optional[int] = None
 
 
 class SourceCreate(SourceBase):
@@ -29,9 +32,12 @@ class SourceUpdate(BaseModel):
     ats_type: Optional[ATSType] = None
     target_categories: Optional[List[str]] = None
     target_keywords: Optional[Dict[str, Any]] = None
+    schedule_type: Optional[ScheduleType] = None
+    is_auto_fetch_enabled: Optional[bool] = None
     schedule_cron: Optional[str] = None
     is_ai_enabled: Optional[bool] = None
     rate_limit_delay_seconds: Optional[float] = None
+    job_limit: Optional[int] = None
     health_status: Optional[HealthStatus] = None
     current_status: Optional[SourceCurrentStatus] = None
 
@@ -40,6 +46,8 @@ class SourceResponse(SourceBase):
     id: int
     health_status: HealthStatus
     current_status: SourceCurrentStatus = SourceCurrentStatus.IDLE
+    schedule_type: ScheduleType = ScheduleType.NEVER
+    is_auto_fetch_enabled: bool = False
     last_run_at: Optional[datetime.datetime] = None
     created_at: datetime.datetime
     total_jobs: Optional[int] = 0

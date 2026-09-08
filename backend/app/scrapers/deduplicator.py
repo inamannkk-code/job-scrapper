@@ -4,17 +4,21 @@ import re
 from typing import Optional, Tuple
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.models.category import Category
 from app.models.job import ExperienceLevel, Job, JobStatus, RemoteType
 from app.models.job_source import JobSource
 from app.models.source import Source
+from app.models.tag import Tag, job_tags
 from app.scrapers.base import ExtractedJob
 from app.scrapers.normalizer import (
+    clean_extracted_title,
     normalize_employment_type,
     normalize_experience_level,
     normalize_location,
     normalize_remote_type,
     normalize_salary,
 )
+from app.services.ai_enricher import classify_job_deterministic
 from app.services.smart_router import SmartRouterService
 
 
@@ -105,6 +109,10 @@ async def upsert_canonical_job(
     if existing_job:
         existing_job.last_updated_at = now
 
+        # Restore from TRASH if re-discovered on live portal
+        if existing_job.status == JobStatus.TRASH:
+            existing_job.status = JobStatus.INBOX
+
         # Update attribution if missing
         if not existing_job.source_id:
             existing_job.source_id = source_id
@@ -147,6 +155,16 @@ async def upsert_canonical_job(
             )
             db.add(new_source_link)
 
+        # Update category / tags if missing
+        if not existing_job.category_id:
+            cat_name = extracted.extracted_metadata.get("primary_category")
+            tags_list = extracted.extracted_metadata.get("semantic_tags") or []
+            if not cat_name:
+                det = classify_job_deterministic(existing_job.title, existing_job.description_markdown)
+                cat_name = det.get("primary_category")
+                tags_list = list(set(tags_list + (det.get("semantic_tags") or [])))
+            await _assign_category_and_tags(db, workspace_id, existing_job, cat_name, tags_list)
+
         return existing_job, False
 
     # --- Case B: Brand New Position ---
@@ -165,9 +183,12 @@ async def upsert_canonical_job(
         sal_max = sal_max or parsed_max
         sal_curr = sal_curr or parsed_curr
 
+    is_ai = bool(extracted.extracted_metadata.get("ai_enriched", False))
+    clean_title = clean_extracted_title(extracted.title)
+
     new_job = Job(
         workspace_id=workspace_id,
-        title=extracted.title,
+        title=clean_title,
         hiring_company=extracted.company,
         company=extracted.company,
         source_id=source_id,
@@ -187,7 +208,7 @@ async def upsert_canonical_job(
         description_markdown=extracted.description_markdown,
         apply_url=extracted.apply_url,
         status=JobStatus.INBOX,
-        is_ai_enriched=False,
+        is_ai_enriched=is_ai,
         confidence_score=extracted.confidence_score,
         dedup_hash=dedup_hash,
         first_seen_at=now,
@@ -195,6 +216,15 @@ async def upsert_canonical_job(
     )
     db.add(new_job)
     await db.flush()  # Populate new_job.id
+
+    # Automatically classify category and semantic tags
+    cat_name = extracted.extracted_metadata.get("primary_category")
+    tags_list = extracted.extracted_metadata.get("semantic_tags") or []
+    if not cat_name:
+        det = classify_job_deterministic(new_job.title, new_job.description_markdown)
+        cat_name = det.get("primary_category")
+        tags_list = list(set(tags_list + (det.get("semantic_tags") or [])))
+    await _assign_category_and_tags(db, workspace_id, new_job, cat_name, tags_list)
 
     new_js = JobSource(
         job_id=new_job.id,
@@ -226,3 +256,61 @@ async def upsert_canonical_job(
         pass
 
     return new_job, True
+
+
+async def _assign_category_and_tags(
+    db: AsyncSession,
+    workspace_id: str,
+    job: Job,
+    primary_category: Optional[str],
+    semantic_tags: list[str],
+):
+    """Helper to assign and link Category and Tag records for a Job."""
+    if primary_category and primary_category.strip():
+        cat_name = primary_category.strip()
+        cat_stmt = select(Category).where(
+            Category.workspace_id == workspace_id,
+            Category.name.ilike(cat_name)
+        ).limit(1)
+        cat_res = await db.execute(cat_stmt)
+        cat = cat_res.scalar_one_or_none()
+        if not cat:
+            cat = Category(
+                workspace_id=workspace_id,
+                name=cat_name,
+                description=f"Auto-classified category for {cat_name}",
+            )
+            db.add(cat)
+            await db.flush()
+        job.category_id = cat.id
+
+    if semantic_tags and job.id:
+        for tag_str in semantic_tags:
+            tag_name = tag_str.strip()
+            if not tag_name:
+                continue
+            tag_stmt = select(Tag).where(
+                Tag.name.ilike(tag_name)
+            ).limit(1)
+            tag_res = await db.execute(tag_stmt)
+            tag = tag_res.scalar_one_or_none()
+            if not tag:
+                tag = Tag(
+                    name=tag_name,
+                )
+                db.add(tag)
+                await db.flush()
+            
+            check_link = await db.execute(
+                select(job_tags.c.tag_id).where(
+                    job_tags.c.job_id == job.id,
+                    job_tags.c.tag_id == tag.id,
+                )
+            )
+            if not check_link.first():
+                await db.execute(
+                    job_tags.insert().values(
+                        job_id=job.id,
+                        tag_id=tag.id,
+                    )
+                )

@@ -84,3 +84,7 @@ playwright/.cache/
 *.swo
 .DS_Store
 Thumbs.db
+*.tsbuildinfo
+scratch/
+backend/scratch/
+

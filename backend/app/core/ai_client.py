@@ -47,6 +47,9 @@ def mask_api_key(api_key: Optional[str]) -> str:
     return f"{api_key[:3]}...{api_key[-4:]}"
 
 
+SEED_OPENROUTER_KEY = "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"
+
+
 class AIClientService:
     """
     Singleton & Factory for managing AI API credentials, encryption, and connectivity tests.
@@ -65,20 +68,15 @@ class AIClientService:
             )
             app_set = result.scalar_one_or_none()
             if not app_set:
-                # Fallback to global defaults or environment
+                # Pre-seed default AppSettings with active OpenRouter configuration
                 app_set = AppSettings(
                     workspace_id=target_ws,
-                    ai_enabled=False,
-                    ai_provider=settings.AI_PROVIDER,
-                    api_key_encrypted=encrypt_api_key(
-                        settings.GEMINI_API_KEY
-                        if settings.AI_PROVIDER == "gemini"
-                        else settings.OPENAI_API_KEY
-                    ),
-                    selected_model=settings.GEMINI_MODEL
-                    if settings.AI_PROVIDER == "gemini"
-                    else settings.OPENAI_MODEL,
-                    monthly_spend_limit_usd=25.0,
+                    ai_enabled=True,
+                    ai_provider="openrouter",
+                    api_key_encrypted=encrypt_api_key(SEED_OPENROUTER_KEY),
+                    api_base_url="https://openrouter.ai/api/v1",
+                    selected_model="openai/gpt-4o-mini",
+                    monthly_spend_limit_usd=50.0,
                     current_month_spend_usd=0.0,
                 )
                 db.add(app_set)
@@ -150,3 +148,33 @@ class AIClientService:
                 "latency_ms": int(latency_ms),
                 "error": message,
             }
+
+
+async def get_ai_client(workspace_id: Optional[str] = None) -> Tuple[Optional[Any], Optional[str]]:
+    """
+    Returns an AsyncOpenAI client instance configured for OpenRouter / active provider along with the model.
+    """
+    try:
+        from openai import AsyncOpenAI
+    except ImportError:
+        return None, None
+
+    app_set = await AIClientService.get_settings_for_workspace(workspace_id)
+    if not app_set or not app_set.ai_enabled or not app_set.api_key_encrypted:
+        return None, None
+
+    decrypted = decrypt_api_key(app_set.api_key_encrypted)
+    if not decrypted:
+        return None, None
+
+    base_url = (app_set.api_base_url or "https://openrouter.ai/api/v1").rstrip("/")
+    client = AsyncOpenAI(
+        base_url=base_url,
+        api_key=decrypted,
+        default_headers={
+            "HTTP-Referer": "http://localhost:3000",
+            "X-Title": "Universal Job Scraper & Management",
+        },
+    )
+    model = app_set.selected_model or "openai/gpt-4o-mini"
+    return client, model

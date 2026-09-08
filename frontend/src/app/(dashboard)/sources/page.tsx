@@ -108,6 +108,49 @@ export default function SourcesPage() {
     }
   };
 
+  const getScheduleBadge = (src: Source) => {
+    if (src.schedule_type === "NEVER" || !src.is_auto_fetch_enabled || (!src.schedule_type && !src.schedule_cron)) {
+      return (
+        <Badge variant="outline" className="text-slate-500 bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-[11px] font-normal flex items-center gap-1">
+          ⏸ Manual Only
+        </Badge>
+      );
+    }
+    switch (src.schedule_type) {
+      case "EVERY_6_HOURS":
+        return (
+          <Badge className="bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 border-blue-200 text-[11px] font-normal flex items-center gap-1">
+            🕒 Every 6h
+          </Badge>
+        );
+      case "EVERY_12_HOURS":
+        return (
+          <Badge className="bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300 border-indigo-200 text-[11px] font-normal flex items-center gap-1">
+            🕒 Every 12h
+          </Badge>
+        );
+      case "DAILY":
+        return (
+          <Badge className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200 text-[11px] font-normal flex items-center gap-1">
+            🕒 Runs Daily
+          </Badge>
+        );
+      case "WEEKLY":
+        return (
+          <Badge className="bg-purple-50 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300 border-purple-200 text-[11px] font-normal flex items-center gap-1">
+            🕒 Runs Weekly
+          </Badge>
+        );
+      default:
+        return (
+          <span className="flex items-center gap-1.5 text-xs text-slate-500 font-mono">
+            <Clock className="h-3 w-3" />
+            {src.schedule_cron || "Manual"}
+          </span>
+        );
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -198,12 +241,7 @@ export default function SourcesPage() {
                     </Badge>
                   </TableCell>
                   <TableCell>{getStatusPill(src.current_status || src.health_status)}</TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 font-mono">
-                      <Clock className="h-3 w-3" />
-                      {src.schedule_cron || "Manual"}
-                    </div>
-                  </TableCell>
+                  <TableCell>{getScheduleBadge(src)}</TableCell>
                   <TableCell>
                     <span className="font-semibold text-slate-900 dark:text-white text-xs">
                       {src.total_jobs}

@@ -31,7 +31,12 @@ def apply_job_filters(query, filters: JobFilterParams):
     if filters.workspace_id:
         query = query.filter(Job.workspace_id == filters.workspace_id)
     if filters.source_id:
-        query = query.filter(Job.source_id == filters.source_id)
+        query = query.filter(
+            or_(
+                Job.source_id == filters.source_id,
+                Job.id.in_(select(JobSource.job_id).where(JobSource.source_id == filters.source_id)),
+            )
+        )
     if filters.hiring_company:
         query = query.filter(
             or_(
@@ -57,10 +62,15 @@ def apply_job_filters(query, filters: JobFilterParams):
                 Job.source_name_cached.ilike(term),
                 Job.location.ilike(term),
                 Job.description_markdown.ilike(term),
+                Job.category.has(Category.name.ilike(term)),
+                Job.subcategory.has(Subcategory.name.ilike(term)),
+                Job.tags.any(Tag.name.ilike(term)),
             )
         )
     if filters.location:
         query = query.filter(Job.location.ilike(f"%{filters.location}%"))
+    if filters.remote_type:
+        query = query.filter(Job.remote_type == filters.remote_type)
     if filters.status and str(filters.status).upper() != "ALL":
         query = query.filter(Job.status == str(filters.status).upper())
     elif not filters.status:
@@ -156,11 +166,12 @@ async def list_jobs(
     )
 
     base_query = select(Job).options(
+        selectinload(Job.source),
         selectinload(Job.category),
         selectinload(Job.subcategory),
         selectinload(Job.folders),
         selectinload(Job.tags),
-        selectinload(Job.job_sources),
+        selectinload(Job.job_sources).selectinload(JobSource.source),
     )
     filtered_query = apply_job_filters(base_query, filters)
 
@@ -205,7 +216,7 @@ async def get_filter_companies(
         .group_by("company_name")
         .order_by(func.count(Job.id).desc())
     )
-    if workspace_id:
+    if workspace_id and isinstance(workspace_id, str):
         query = query.where(Job.workspace_id == workspace_id)
 
     result = await db.execute(query)
@@ -218,7 +229,16 @@ async def get_filter_sources(
     workspace_id: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
 ) -> List[Dict[str, Any]]:
-    """Returns origin scraping websites with active job counts."""
+    """Returns all origin scraping websites with active job counts."""
+    subq = (
+        select(
+            Job.source_id,
+            func.count(distinct(Job.id)).label("job_count")
+        )
+        .where(Job.status != JobStatus.TRASH)
+        .group_by(Job.source_id)
+        .subquery()
+    )
     query = (
         select(
             Source.id,
@@ -226,13 +246,12 @@ async def get_filter_sources(
             Source.custom_name,
             Source.domain,
             Source.favicon_url,
-            func.count(Job.id).label("job_count")
+            func.coalesce(subq.c.job_count, 0).label("job_count")
         )
-        .outerjoin(Job, Job.source_id == Source.id)
-        .group_by(Source.id)
-        .order_by(func.count(Job.id).desc())
+        .outerjoin(subq, subq.c.source_id == Source.id)
+        .order_by(func.coalesce(subq.c.job_count, 0).desc(), Source.created_at.desc())
     )
-    if workspace_id:
+    if workspace_id and isinstance(workspace_id, str):
         query = query.where(Source.workspace_id == workspace_id)
 
     result = await db.execute(query)
@@ -241,6 +260,8 @@ async def get_filter_sources(
         {
             "source_id": r[0],
             "name": r[2] or r[1],
+            "custom_name": r[2],
+            "original_name": r[1],
             "domain": r[3],
             "favicon_url": r[4],
             "job_count": r[5],
@@ -254,11 +275,12 @@ async def get_job(id: int, db: AsyncSession = Depends(get_db)) -> Any:
     query = (
         select(Job)
         .options(
+            selectinload(Job.source),
             selectinload(Job.category),
             selectinload(Job.subcategory),
             selectinload(Job.folders),
             selectinload(Job.tags),
-            selectinload(Job.job_sources),
+            selectinload(Job.job_sources).selectinload(JobSource.source),
         )
         .where(Job.id == id)
     )
@@ -437,3 +459,75 @@ async def bulk_actions(
 
     await db.commit()
     return MessageResponse(message=f"Successfully applied action '{payload.action}' to {len(jobs)} jobs.")
+
+
+@router.post("/{id}/enrich", response_model=JobResponse)
+async def enrich_single_job(id: int, db: AsyncSession = Depends(get_db)) -> Any:
+    """Enriches and rewrites a job's description into clean, professional Markdown using OpenRouter AI."""
+    job = await db.get(Job, id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    from app.scrapers.deduplicator import _assign_category_and_tags
+    ai_data = await AIEnrichmentService.enrich_job_with_ai(
+        raw_title=job.title,
+        raw_content=job.description_markdown or job.title,
+        workspace_id=job.workspace_id,
+    )
+    if ai_data:
+        if ai_data.get("clean_description_markdown"):
+            job.description_markdown = ai_data["clean_description_markdown"]
+        if ai_data.get("primary_category"):
+            await _assign_category_and_tags(
+                db=db,
+                workspace_id=job.workspace_id,
+                job=job,
+                primary_category=ai_data.get("primary_category"),
+                semantic_tags=ai_data.get("semantic_tags", []),
+            )
+        job.is_ai_enriched = True
+        job.last_updated_at = datetime.datetime.now(datetime.timezone.utc)
+        await db.commit()
+        await db.refresh(job)
+
+    return await get_job(id, db)
+
+
+@router.post("/bulk/enrich", response_model=MessageResponse)
+async def bulk_enrich_jobs(payload: BulkJobActionRequest, db: AsyncSession = Depends(get_db)) -> Any:
+    """Batch-enriches multiple jobs with OpenRouter AI for clean Markdown and accurate taxonomy."""
+    query = select(Job).where(Job.id.in_(payload.job_ids))
+    result = await db.execute(query)
+    jobs = result.scalars().all()
+
+    from app.scrapers.deduplicator import _assign_category_and_tags
+    now = datetime.datetime.now(datetime.timezone.utc)
+    enriched_count = 0
+
+    for j in jobs:
+        try:
+            ai_data = await AIEnrichmentService.enrich_job_with_ai(
+                raw_title=j.title,
+                raw_content=j.description_markdown or j.title,
+                workspace_id=j.workspace_id,
+            )
+            if ai_data:
+                if ai_data.get("clean_description_markdown"):
+                    j.description_markdown = ai_data["clean_description_markdown"]
+                if ai_data.get("primary_category"):
+                    await _assign_category_and_tags(
+                        db=db,
+                        workspace_id=j.workspace_id,
+                        job=j,
+                        primary_category=ai_data.get("primary_category"),
+                        semantic_tags=ai_data.get("semantic_tags", []),
+                    )
+                j.is_ai_enriched = True
+                j.last_updated_at = now
+                enriched_count += 1
+        except Exception:
+            continue
+
+    await db.commit()
+    return MessageResponse(message=f"Successfully enriched {enriched_count} of {len(jobs)} jobs with AI.")
+

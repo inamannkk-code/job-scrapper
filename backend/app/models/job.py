@@ -140,7 +140,13 @@ class Job(Base):
 
     @property
     def source_name(self) -> Optional[str]:
-        return self.source_name_cached or (self.source.custom_name or self.source.name if self.source else None)
+        if self.source:
+            return self.source.custom_name or self.source.name
+        if self.source_name_cached:
+            return self.source_name_cached
+        if self.job_sources and len(self.job_sources) > 0 and self.job_sources[0].source:
+            return self.job_sources[0].source.custom_name or self.job_sources[0].source.name
+        return None
 
 
 # Composite search index

@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   CheckCircle2,
   Copy,
+  Globe,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -155,21 +156,100 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                 <Badge variant="purple">{job.remote_type}</Badge>
                 <Badge variant="outline">{job.experience_level}</Badge>
                 <Badge variant="outline">{job.employment_type || "Full Time"}</Badge>
+                {(job.source_name || job.source_name_cached) && (
+                  <Badge variant="outline" className="gap-1 bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800">
+                    <Globe className="h-3 w-3" /> {job.source_name || job.source_name_cached}
+                  </Badge>
+                )}
               </div>
             </CardHeader>
 
             <CardContent className="pt-6 space-y-4">
-              <h3 className="text-sm font-bold uppercase tracking-wider text-slate-400">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
                 Job Description
               </h3>
 
               {job.description_markdown ? (
-                <div className="prose dark:prose-invert max-w-none text-sm leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-wrap font-sans">
-                  {job.description_markdown}
+                <div className="space-y-3 text-sm leading-relaxed text-slate-700 dark:text-slate-300 font-sans">
+                  {job.description_markdown
+                    .split("\n\n")
+                    .map((block) => block.trim())
+                    .filter(Boolean)
+                    .map((block, bIdx) => {
+                      // Check if block is a section header: **Heading** or ### Heading
+                      const headerMatch = block.match(/^(?:#{1,6}\s*|\*\*)([^\n*#]+)(?:\*\*|#*)?$/);
+                      if (headerMatch && !block.includes("\n")) {
+                        return (
+                          <div
+                            key={bIdx}
+                            className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base pt-3 pb-0.5"
+                          >
+                            {headerMatch[1].trim()}
+                          </div>
+                        );
+                      }
+
+                      // Check if block contains list items (starting with • or * or -)
+                      const lines = block.split("\n");
+                      const hasListItems = lines.some((l) => /^\s*([•\*\-]|\d+\.)\s+/.test(l));
+
+                      if (hasListItems) {
+                        return (
+                          <div key={bIdx} className="space-y-2 py-1">
+                            {lines.map((line, lIdx) => {
+                              const trimmedLine = line.trim();
+                              // Check if line is a bullet item
+                              const itemMatch = trimmedLine.match(/^([•\*\-]|\d+\.)\s+(.+)$/);
+                              if (itemMatch) {
+                                return (
+                                  <div
+                                    key={lIdx}
+                                    className="flex items-start gap-2.5 text-slate-700 dark:text-slate-300"
+                                  >
+                                    <span className="text-blue-600 dark:text-blue-400 font-bold select-none text-base leading-none mt-1">
+                                      •
+                                    </span>
+                                    <span className="flex-1 leading-relaxed">
+                                      {itemMatch[2].replace(/\*\*(.*?)\*\*/g, "$1")}
+                                    </span>
+                                  </div>
+                                );
+                              }
+
+                              // Line is a sub-header inside block (e.g. **Heading**)
+                              const lineHeaderMatch = trimmedLine.match(/^(?:#{1,6}\s*|\*\*)([^\n*#]+)(?:\*\*|#*)?:?$/);
+                              if (lineHeaderMatch) {
+                                return (
+                                  <div
+                                    key={lIdx}
+                                    className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base pt-3 pb-1"
+                                  >
+                                    {lineHeaderMatch[1].trim()}
+                                  </div>
+                                );
+                              }
+
+                              return (
+                                <p key={lIdx} className="leading-relaxed">
+                                  {trimmedLine.replace(/^#+\s*/, "").replace(/\*\*(.*?)\*\*/g, "$1")}
+                                </p>
+                              );
+                            })}
+                          </div>
+                        );
+                      }
+
+                      // Standard paragraph block
+                      return (
+                        <p key={bIdx} className="leading-relaxed">
+                          {block.replace(/^#+\s*/, "").replace(/\*\*(.*?)\*\*/g, "$1")}
+                        </p>
+                      );
+                    })}
                 </div>
               ) : (
                 <p className="text-sm text-slate-400 italic">
-                  No markdown description extracted. Visit apply URL for full listing details.
+                  No description extracted. Visit apply URL for full listing details.
                 </p>
               )}
             </CardContent>

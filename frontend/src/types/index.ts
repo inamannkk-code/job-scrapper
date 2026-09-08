@@ -11,8 +11,20 @@ export type ATSType =
   | "SMARTRECRUITERS"
   | "WORKABLE"
   | "BAMBOOHR"
+  | "EAZERECRUIT"
+  | "NEXTJS"
+  | "HASH_SPA"
+  | "AGGREGATOR"
+  | "SINGLE_PAGE"
   | "GENERIC"
   | "UNKNOWN";
+
+export type ScheduleType =
+  | "NEVER"
+  | "EVERY_6_HOURS"
+  | "EVERY_12_HOURS"
+  | "DAILY"
+  | "WEEKLY";
 
 export type HealthStatus = "HEALTHY" | "WARNING" | "ERROR" | "PAUSED";
 
@@ -124,9 +136,12 @@ export interface Source {
   target_categories?: string[];
   target_keywords?: Record<string, any>;
   current_status: SourceCurrentStatus;
+  schedule_type?: ScheduleType;
+  is_auto_fetch_enabled?: boolean;
   schedule_cron?: string;
   is_ai_enabled: boolean;
   rate_limit_delay_seconds: number;
+  job_limit?: number | null;
   health_status: HealthStatus;
   last_run_at?: string;
   created_at: string;

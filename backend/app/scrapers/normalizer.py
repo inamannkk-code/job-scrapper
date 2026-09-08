@@ -11,21 +11,212 @@ _html2text_handler.ignore_images = True
 _html2text_handler.body_width = 0  # No wrapping
 
 
-def clean_html_to_markdown(raw_html: Optional[str]) -> str:
-    """Converts HTML to clean, standardized Markdown while stripping scripts, styles, and unwanted tags."""
-    if not raw_html or not raw_html.strip():
+def clean_extracted_title(raw_title: Optional[str]) -> str:
+    """
+    Sanitizes raw job title, removing character-hyphenation artifacts (e.g. -S-e-n-i-o-r- -E-x-e-c-u-t-i-v-e-),
+    unicode replacement characters, and extraneous surrounding delimiters.
+    """
+    if not raw_title:
+        return "Untitled Position"
+    
+    # Normalize unicode quotes and dashes
+    s = raw_title.replace("\u2013", " - ").replace("\u2014", " - ").replace("\u2018", "'").replace("\u2019", "'").replace("\u201c", '"').replace("\u201d", '"')
+    s = s.replace("\xa0", " ").replace("\u00a0", " ")
+    
+    # Strip unicode replacement characters, null bytes, and non-ascii artifacts
+    s = re.sub(r'[\ufffd\uFFFD\x00\x7f-\x9f]', ' - ', s).strip()
+
+    # 1. Collapse spaced single letter tokens if present: "S - e - n - i - o - r"
+    for _ in range(30):
+        new_s = re.sub(r'(?<=\b[A-Za-z0-9])\s*-\s*(?=[A-Za-z0-9]\b)', '', s)
+        if new_s == s:
+            break
+        s = new_s
+
+    # 2. Process word-by-word to un-mangle letter-by-letter hyphens
+    words = s.split()
+    cleaned_words = []
+    for w in words:
+        if re.search(r'(?:-[A-Za-z0-9]){2,}|(?:[A-Za-z0-9]-){2,}', w):
+            w = w.replace('-', '')
+        elif w.strip() in ['-&-', '- -', '---']:
+            w = w.replace('-', '').strip() or '-'
+        cleaned_words.append(w)
+    
+    s = ' '.join(cleaned_words)
+    s = re.sub(r'\s*-\s*&\s*-\s*', ' & ', s)
+    s = re.sub(r'\s*-\s*-\s*', ' - ', s)
+    s = re.sub(r'\s*-\s*/\s*-\s*', ' / ', s)
+    s = re.sub(r'\s+', ' ', s).strip(' -')
+    return s or "Untitled Position"
+
+
+clean_job_title = clean_extracted_title  # Alias for backward compatibility
+
+
+def clean_markdown_description(text: str, title: str = "") -> str:
+    """
+    Sanitizes raw scraped text into clean, structured text:
+    - Strips unicode replacement characters (\ufffd, \x00)
+    - Removes raw header noise ('Share', 'Code: ...', 'Job Description :')
+    - Formats section headings in bold (**Key Responsibilities**, **About the Role**, etc.)
+    - Removes all '#' symbols
+    - Uses point bullets ('• ') instead of raw '*' or '-'
+    - Strips trailing raw metadata dumps (**Experience :**, **Timing :**, **Salary :**, etc.)
+    """
+    if not text:
         return ""
     
-    # Pre-clean with BeautifulSoup to eliminate script, style, meta, and noscript tags
-    soup = BeautifulSoup(raw_html, "html.parser")
-    for tag in soup(["script", "style", "noscript", "svg", "iframe", "head", "form"]):
-        tag.decompose()
+    # 0. Replace smart quotes, dashes, non-breaking spaces
+    s = text.replace("\u2013", "-").replace("\u2014", "-").replace("\u2018", "'").replace("\u2019", "'").replace("\u201c", '"').replace("\u201d", '"')
+    s = s.replace("\xa0", " ").replace("\u00a0", " ")
     
-    clean_html_str = str(soup)
-    md = _html2text_handler.handle(clean_html_str)
-    # Strip excess blank lines
-    md = re.sub(r'\n{3,}', '\n\n', md).strip()
-    return md
+    # 1. Strip non-printable / unicode replacement diamonds
+    s = re.sub(r'[\ufffd\uFFFD\x00\x7f-\x9f]', '', s)
+
+    # 2. Strip leading title repetitions, 'Share', 'Code: ...', '##### Job Description :'
+    if re.search(r'#{1,6}\s*Job Description\s*:?', s, re.I):
+        s = re.sub(r'^.*?#{1,6}\s*Job Description\s*:?\s*', '', s, flags=re.DOTALL | re.I)
+    else:
+        lines = s.split('\n')
+        body_lines = []
+        in_header = True
+        for line in lines:
+            st = line.strip()
+            if in_header:
+                if not st:
+                    continue
+                if st.lower() in ['share', 'apply', 'apply now']:
+                    continue
+                if title and re.match(r'^#{0,6}\s*(?:' + re.escape(title[:12].lower()) + r'|share|vacancydetail)', st.lower()):
+                    continue
+                if re.match(r'^\*{0,2}code\s*:\s*[a-z0-9_\-]+\*{0,2}$', st.lower()):
+                    continue
+                in_header = False
+            body_lines.append(line)
+        s = '\n'.join(body_lines)
+
+    # 3. Convert markdown headings `### Section` -> `**Section**`
+    s = re.sub(r'^\s*#{1,6}\s*([^\n#]+?)\s*#*\s*$', r'\n**\1**\n', s, flags=re.MULTILINE)
+
+    # 4. Turn **Section Heading**\n### \n into **Section Heading**
+    s = re.sub(r'^\s*\*\*([A-Za-z\s&/,]+)\*\*\s*(?:\n+\s*#{1,6}\s*)?', r'\n**\1**\n', s, flags=re.MULTILINE)
+
+    # 5. Remove any leftover '#' symbols anywhere in text
+    s = re.sub(r'#+', '', s)
+
+    # 6. Convert list bullet markers `* ` or `- ` at line start to points `• `
+    s = re.sub(r'^\s*[\*\-]\s+', '• ', s, flags=re.MULTILINE)
+
+    # 7. Strip trailing metadata blocks
+    meta_pattern = re.compile(
+        r'(?:^|\n+)\s*\*\*(?:Experience|Timing|Working Shift|Shift|Job Type|Category|Salary|Skills|Keywords|Code)\s*:\s*\*\*.*$',
+        re.DOTALL | re.IGNORECASE
+    )
+    s = meta_pattern.sub('', s)
+
+    # 8. Normalize multiple blank lines
+    s = re.sub(r'\n{3,}', '\n\n', s).strip()
+    return s
+
+
+def extract_clean_description(soup: BeautifulSoup, title: str = "") -> str:
+    """
+    Strictly scopes and extracts clean job description Markdown:
+    - Isolates the core job description container
+    - Decomposes navigation, headers, footers, forms, social share links, and scripts
+    - Strips dead hyperlinks and removes Cloudflare email obfuscation spans
+    - Applies clean_markdown_description normalization
+    """
+    if not soup:
+        return ""
+
+    # 1. Target the job details container
+    container = soup.find(
+        lambda tag: tag.name in ["div", "section", "article"]
+        and ("Job Description" in tag.text or "job-detail" in str(tag.get("class", [])))
+    )
+    if not container:
+        container = soup.select_one(".job-detail, .job-description, .job-details, .vacancydetail, main, article")
+
+    if not container:
+        container = soup.body if soup.body else soup
+
+    # Create an isolated clone to avoid mutating the main soup
+    scoped = BeautifulSoup(str(container), "html.parser")
+
+    # 2. Decompose all junk and non-content elements
+    unwanted_selectors = [
+        "nav", "header", "footer", "form", ".share", ".social-share", ".social-links",
+        "a[href*='tel:']", "a[href*='mailto:']", "[href*='/cdn-cgi/']",
+        ".breadcrumb", ".breadcrumbs", "[class*='nav']", "button", "input", "select",
+        "script", "style", "iframe", ".cookie-banner", ".cookie-notice"
+    ]
+    for sel in unwanted_selectors:
+        for node in scoped.select(sel):
+            node.decompose()
+
+    # 3. Convert only the clean inner content to Markdown
+    try:
+        import markdownify
+        clean_md = markdownify.markdownify(
+            str(scoped),
+            heading_style="ATX",
+            strip=["a", "img"]  # Strip dead navigation hyperlinks from the description body
+        ).strip()
+    except Exception:
+        clean_md = _html2text_handler.handle(str(scoped)).strip()
+
+    # 4. Remove leftover raw email protection artifacts
+    clean_md = re.sub(r"\[.*?email protected.*?\]\(.*?\)", "", clean_md)
+    clean_md = re.sub(r"/cdn-cgi/l/email-protection[^\s\)]*", "", clean_md)
+    clean_md = clean_markdown_description(clean_md, title=title)
+    return clean_md
+
+
+def clean_html_to_markdown(raw_html: Optional[str], title: str = "") -> str:
+    """
+    Converts HTML to clean, standardized Markdown while isolating the main job description content
+    and stripping headers, navigation bars, footers, cookie notices, and sidebar clutter.
+    """
+    if not raw_html or not raw_html.strip():
+        return ""
+    soup = BeautifulSoup(raw_html, "html.parser")
+    return extract_clean_description(soup, title=title)
+
+
+def parse_workplace_and_location(body_text: str) -> Tuple[str, str]:
+    """
+    Accurately extracts arrangement (ONSITE, HYBRID, REMOTE) and standardized location.
+    Defaults to ONSITE for specific office physical listings.
+    """
+    if not body_text:
+        return "ONSITE", "India"
+
+    # Detect arrangement
+    arrangement = "ONSITE"  # Safe default for specific office addresses
+    lower_text = body_text.lower()
+    
+    if "hybrid" in lower_text:
+        arrangement = "HYBRID"
+    elif "remote" in lower_text and "on-site" not in lower_text and "onsite" not in lower_text:
+        arrangement = "REMOTE"
+    elif "on-site" in lower_text or "onsite" in lower_text or "day shift (onsite)" in lower_text:
+        arrangement = "ONSITE"
+
+    # Extract location (e.g. from "Location : Mumbai (On-site) (India)" or "Location: Bengaluru, Karnataka, India")
+    loc_match = re.search(r"(?:Location|📍|City)\s*:\s*([^\n\r\|<]+)", body_text, re.IGNORECASE)
+    if not loc_match:
+        loc_match = re.search(r"(?:Location|📍)\s*([^\n\r\|<]+)", body_text, re.IGNORECASE)
+    
+    raw_location = loc_match.group(1).strip() if loc_match else "India"
+    
+    # Sanitize "Mumbai (On-site) (India)" -> "Mumbai, India"
+    clean_loc = re.sub(r"\((?:On-site|Onsite|Hybrid|Remote)\)", "", raw_location, flags=re.IGNORECASE)
+    clean_loc = clean_loc.replace("(", ", ").replace(")", "").strip(" ,")
+    clean_loc = re.sub(r"\s+", " ", clean_loc)
+
+    return arrangement, clean_loc
 
 
 def normalize_remote_type(text: Optional[str]) -> str:
@@ -253,7 +444,7 @@ def normalize_salary(salary_text: Optional[str]) -> Tuple[Optional[float], Optio
     # Expand 'L' / 'LPA' (Lakhs) for Indian INR salaries: e.g. 8 LPA -> 800000
     normalized_text = re.sub(r'(\d+(?:\.\d+)?)\s*(?:lakh|lakhs|lpa|lac|lacs)\b', lambda m: str(int(float(m.group(1)) * 100000)), normalized_text, flags=re.I)
     
-    matches = re.findall(r'[\$€£₹]?\s*(\d+(?:,\d{3})*(?:\.\d+)?|\d+)', normalized_text)
+    matches = re.findall(r'[\$€£₹]?\s*(\d+(?:,\d{2,3})*(?:\.\d+)?|\d+)', normalized_text)
     
     numbers = []
     for m in matches:

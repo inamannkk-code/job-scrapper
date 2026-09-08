@@ -38,6 +38,7 @@ interface JobTableProps {
   onPageChange: (newPage: number) => void;
   onToggleFavorite: (job: Job) => void;
   onStatusChange?: (jobId: number, status: JobStatus) => void;
+  onSourceClick?: (sourceId: number) => void;
 }
 
 export function JobTable({
@@ -52,6 +53,7 @@ export function JobTable({
   onPageChange,
   onToggleFavorite,
   onStatusChange,
+  onSourceClick,
 }: JobTableProps) {
   const router = useRouter();
   const isAllSelected = jobs.length > 0 && selectedIds.length === jobs.length;
@@ -91,7 +93,15 @@ export function JobTable({
                 const isSelected = selectedIds.includes(job.id);
                 const hiringCompany = job.hiring_company || job.company;
                 const sourceName =
-                  job.source_name || job.source_name_cached || (job as any).source?.name || "Direct Web";
+                  job.source_name ||
+                  job.source_name_cached ||
+                  (job as any).source?.custom_name ||
+                  (job as any).source?.name ||
+                  (job.job_sources &&
+                    job.job_sources.length > 0 &&
+                    ((job.job_sources[0] as any).source?.custom_name ||
+                      (job.job_sources[0] as any).source?.name)) ||
+                  "Direct Web";
 
                 return (
                   <TableRow
@@ -158,8 +168,27 @@ export function JobTable({
                     </TableCell>
 
                     {/* Scraped From Distinct Badge */}
-                    <TableCell>
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800 whitespace-nowrap">
+                    <TableCell
+                      onClick={(e) => {
+                        const targetSourceId = job.source_id || (job.job_sources && job.job_sources.length > 0 ? job.job_sources[0].source_id : undefined);
+                        if (targetSourceId && onSourceClick) {
+                          e.stopPropagation();
+                          onSourceClick(targetSourceId);
+                        }
+                      }}
+                    >
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800 whitespace-nowrap ${
+                          (job.source_id || (job.job_sources && job.job_sources.length > 0)) && onSourceClick
+                            ? "hover:bg-indigo-100 hover:border-indigo-300 dark:hover:bg-indigo-900 cursor-pointer transition-all"
+                            : ""
+                        }`}
+                        title={
+                          (job.source_id || (job.job_sources && job.job_sources.length > 0)) && onSourceClick
+                            ? `Click to filter jobs by ${sourceName}`
+                            : undefined
+                        }
+                      >
                         <Globe className="w-3 h-3" />
                         {sourceName}
                       </span>

@@ -22,8 +22,21 @@ class ATSType(str, Enum):
     SMARTRECRUITERS = "SMARTRECRUITERS"
     WORKABLE = "WORKABLE"
     BAMBOOHR = "BAMBOOHR"
+    EAZERECRUIT = "EAZERECRUIT"
+    NEXTJS = "NEXTJS"
+    HASH_SPA = "HASH_SPA"
+    AGGREGATOR = "AGGREGATOR"
+    SINGLE_PAGE = "SINGLE_PAGE"
     GENERIC = "GENERIC"
     UNKNOWN = "UNKNOWN"
+
+
+class ScheduleType(str, Enum):
+    NEVER = "NEVER"
+    EVERY_6_HOURS = "EVERY_6_HOURS"
+    EVERY_12_HOURS = "EVERY_12_HOURS"
+    DAILY = "DAILY"
+    WEEKLY = "WEEKLY"
 
 
 class HealthStatus(str, Enum):
@@ -60,9 +73,14 @@ class Source(Base):
     current_status: Mapped[SourceCurrentStatus] = mapped_column(
         SAEnum(SourceCurrentStatus, native_enum=False), default=SourceCurrentStatus.IDLE, nullable=False
     )
+    schedule_type: Mapped[ScheduleType] = mapped_column(
+        SAEnum(ScheduleType, native_enum=False), default=ScheduleType.NEVER, nullable=False
+    )
+    is_auto_fetch_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     schedule_cron: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     is_ai_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     rate_limit_delay_seconds: Mapped[float] = mapped_column(Float, default=2.0, nullable=False)
+    job_limit: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=None)
     health_status: Mapped[HealthStatus] = mapped_column(
         SAEnum(HealthStatus, native_enum=False), default=HealthStatus.HEALTHY, nullable=False
     )
