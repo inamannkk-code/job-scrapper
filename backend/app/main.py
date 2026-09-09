@@ -77,7 +77,7 @@ async def lifespan(app: FastAPI):
             await conn.execute(
                 text(
                     "INSERT INTO app_settings (id, workspace_id, ai_enabled, ai_provider, api_key_encrypted, api_base_url, selected_model, monthly_spend_limit_usd, current_month_spend_usd, updated_at) "
-                    "VALUES (:id, :ws_id, 1, 'openrouter', :api_key, 'https://openrouter.ai/api/v1', 'openrouter/free', 50.0, 0.0, CURRENT_TIMESTAMP)"
+                    "VALUES (:id, :ws_id, TRUE, 'openrouter', :api_key, 'https://openrouter.ai/api/v1', 'openrouter/free', 50.0, 0.0, CURRENT_TIMESTAMP)"
                 ),
                 {
                     "id": DEFAULT_WORKSPACE_ID,
@@ -87,7 +87,7 @@ async def lifespan(app: FastAPI):
             )
         else:
             # Update encrypted API key and default model if needed
-            sql_updates = ["ai_enabled = 1", "ai_provider = 'openrouter'"]
+            sql_updates = ["ai_enabled = TRUE", "ai_provider = 'openrouter'"]
             params = {"ws_id": DEFAULT_WORKSPACE_ID}
             if not existing_settings[1]:
                 sql_updates.append("api_key_encrypted = :api_key")
