@@ -65,18 +65,18 @@ class Source(Base):
     custom_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     url: Mapped[str] = mapped_column(String(1024), unique=True, index=True, nullable=False)
     scraper_type: Mapped[ScraperType] = mapped_column(
-        SAEnum(ScraperType, native_enum=False), default=ScraperType.ATS, nullable=False
+        SAEnum(ScraperType, native_enum=False, length=64, create_constraint=False), default=ScraperType.ATS, nullable=False
     )
     ats_type: Mapped[ATSType] = mapped_column(
-        SAEnum(ATSType, native_enum=False), default=ATSType.UNKNOWN, nullable=False
+        SAEnum(ATSType, native_enum=False, length=64, create_constraint=False), default=ATSType.UNKNOWN, nullable=False
     )
     target_categories: Mapped[Optional[list]] = mapped_column(JSON, default=list, nullable=True)
     target_keywords: Mapped[Optional[dict]] = mapped_column(JSON, default=dict, nullable=True)
     current_status: Mapped[SourceCurrentStatus] = mapped_column(
-        SAEnum(SourceCurrentStatus, native_enum=False), default=SourceCurrentStatus.IDLE, nullable=False
+        SAEnum(SourceCurrentStatus, native_enum=False, length=64, create_constraint=False), default=SourceCurrentStatus.IDLE, nullable=False
     )
     schedule_type: Mapped[ScheduleType] = mapped_column(
-        SAEnum(ScheduleType, native_enum=False), default=ScheduleType.NEVER, nullable=False
+        SAEnum(ScheduleType, native_enum=False, length=64, create_constraint=False), default=ScheduleType.NEVER, nullable=False
     )
     is_auto_fetch_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     schedule_cron: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
@@ -84,7 +84,7 @@ class Source(Base):
     rate_limit_delay_seconds: Mapped[float] = mapped_column(Float, default=2.0, nullable=False)
     job_limit: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=None)
     health_status: Mapped[HealthStatus] = mapped_column(
-        SAEnum(HealthStatus, native_enum=False), default=HealthStatus.HEALTHY, nullable=False
+        SAEnum(HealthStatus, native_enum=False, length=64, create_constraint=False), default=HealthStatus.HEALTHY, nullable=False
     )
     workspace_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), default="00000000-0000-0000-0000-000000000001", nullable=False, index=True

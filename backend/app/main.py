@@ -70,6 +70,46 @@ async def lifespan(app: FastAPI):
                     await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN workspace_id TEXT DEFAULT '00000000-0000-0000-0000-000000000001'"))
             except Exception:
                 pass
+
+        # In PostgreSQL, expand Enum columns to VARCHAR(64) to support longer enum values (e.g. EAZERECRUIT, SMARTRECRUITERS)
+        if is_postgres:
+            for constraint in [
+                "ck_sources_ats_type",
+                "sources_ats_type_check",
+                "ck_sources_scraper_type",
+                "sources_scraper_type_check",
+                "ck_sources_current_status",
+                "sources_current_status_check",
+                "ck_sources_health_status",
+                "sources_health_status_check",
+                "ck_sources_schedule_type",
+                "sources_schedule_type_check",
+                "ck_jobs_status",
+                "jobs_status_check",
+                "ck_jobs_remote_type",
+                "jobs_remote_type_check",
+                "ck_jobs_experience_level",
+                "jobs_experience_level_check",
+            ]:
+                try:
+                    await conn.execute(text(f"ALTER TABLE sources DROP CONSTRAINT IF EXISTS {constraint}"))
+                except Exception:
+                    pass
+                try:
+                    await conn.execute(text(f"ALTER TABLE jobs DROP CONSTRAINT IF EXISTS {constraint}"))
+                except Exception:
+                    pass
+
+            for col in ["ats_type", "scraper_type", "current_status", "health_status", "schedule_type"]:
+                try:
+                    await conn.execute(text(f"ALTER TABLE sources ALTER COLUMN {col} TYPE VARCHAR(64)"))
+                except Exception:
+                    pass
+            for col in ["status", "remote_type", "experience_level"]:
+                try:
+                    await conn.execute(text(f"ALTER TABLE jobs ALTER COLUMN {col} TYPE VARCHAR(64)"))
+                except Exception:
+                    pass
         
         # Seed default workspace if not exists
         check_ws = await conn.execute(
