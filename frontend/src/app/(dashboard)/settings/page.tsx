@@ -24,8 +24,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { api } from "@/lib/api";
 import { getUserTimezone, setUserTimezone, formatDate } from "@/lib/utils";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api/v1";
-
 interface SettingsData {
   workspace_id: string;
   ai_enabled: boolean;
@@ -95,11 +93,8 @@ export default function SettingsPage() {
   const fetchSettings = async () => {
     try {
       setIsLoading(true);
-      const res = await fetch(`${API_BASE_URL}/settings`);
-      if (res.ok) {
-        const data = await res.json();
-        setSettings(data);
-      }
+      const data = await api.getSettings();
+      setSettings(data);
     } catch (err) {
       console.error("Failed to load platform settings:", err);
     } finally {
@@ -124,19 +119,11 @@ export default function SettingsPage() {
         payload.api_key = rawApiKey.trim();
       }
 
-      const res = await fetch(`${API_BASE_URL}/settings`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      if (res.ok) {
-        const updated = await res.json();
-        setSettings(updated);
-        setRawApiKey("");
-        setSaveSuccess(true);
-        setTimeout(() => setSaveSuccess(false), 4000);
-      }
+      const updated = await api.updateSettings(payload);
+      setSettings(updated);
+      setRawApiKey("");
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 4000);
     } catch (err) {
       console.error("Failed to save settings:", err);
     } finally {
@@ -158,13 +145,7 @@ export default function SettingsPage() {
         payload.api_key = rawApiKey.trim();
       }
 
-      const res = await fetch(`${API_BASE_URL}/settings/test-connection`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await res.json();
+      const data = await api.testSettingsConnection(payload);
       setTestResult(data);
     } catch (err: any) {
       setTestResult({

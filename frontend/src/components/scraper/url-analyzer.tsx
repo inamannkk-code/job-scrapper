@@ -322,8 +322,8 @@ export function URLAnalyzer() {
         <div className="p-4 rounded-xl border border-red-200 bg-red-50 dark:bg-red-950/30 dark:border-red-800 text-red-700 dark:text-red-300 flex items-start gap-3 text-sm">
           <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" />
           <div>
-            <div className="font-semibold">Analysis Failed</div>
-            <div className="text-xs mt-0.5">{error}</div>
+            <div className="font-semibold">{result ? "Action Failed" : "Analysis Failed"}</div>
+            <div className="text-xs mt-0.5 whitespace-pre-wrap">{error}</div>
           </div>
         </div>
       )}

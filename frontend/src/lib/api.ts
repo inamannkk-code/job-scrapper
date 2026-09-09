@@ -11,25 +11,65 @@ import {
   Source,
 } from "@/types";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+export function getApiBaseUrl(): string {
+  if (typeof window !== "undefined") {
+    const envUrl = process.env.NEXT_PUBLIC_API_URL;
+    // If NEXT_PUBLIC_API_URL is set and not pointing to localhost, use it directly (cross-origin mode)
+    if (envUrl && !envUrl.includes("localhost") && !envUrl.includes("127.0.0.1")) {
+      return envUrl.replace(/\/+$/, "");
+    }
+    // If user is accessing from localhost/127.0.0.1 (local dev)
+    if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
+      return (envUrl || "http://localhost:8000/api/v1").replace(/\/+$/, "");
+    }
+    // Deployed to remote (Azure App Service, Azure Container Apps, Custom Domain, etc.):
+    // Use relative Next.js rewrite path to eliminate CORS, mixed content, and localhost lookup errors!
+    return "/api/backend";
+  }
+
+  // Server-side (SSR, route handlers, next server)
+  const serverUrl =
+    process.env.BACKEND_INTERNAL_URL ||
+    process.env.BACKEND_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    "http://127.0.0.1:8000/api/v1";
+  const trimmed = serverUrl.replace(/\/+$/, "");
+  return trimmed.endsWith("/api/v1") ? trimmed : `${trimmed}/api/v1`;
+}
 
 async function fetcher<T>(endpoint: string, options?: RequestInit): Promise<T> {
-  const url = `${API_BASE}${endpoint}`;
-  const res = await fetch(url, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options?.headers,
-    },
-  });
+  const apiBase = getApiBaseUrl();
+  const url = `${apiBase}${endpoint}`;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  } catch (networkErr: any) {
+    const isLocalhost = url.includes("localhost") || url.includes("127.0.0.1");
+    const isRelative = url.startsWith("/");
+    let tip = "Please verify the backend service is running and accessible.";
+    if (isLocalhost && typeof window !== "undefined" && window.location.hostname !== "localhost") {
+      tip = "Frontend attempted to connect to localhost from a remote domain. Please configure BACKEND_URL or NEXT_PUBLIC_API_URL in your Azure environment variables.";
+    } else if (isRelative) {
+      tip = "Next.js proxy could not connect to the backend container. Verify BACKEND_URL in your Azure environment variables.";
+    }
+    console.error(`[API Network Error] ${url}:`, networkErr);
+    throw new Error(`Failed to connect to backend (${url}): ${networkErr.message || "Network Error"}. ${tip}`);
+  }
 
   if (!res.ok) {
-    let errorDetail = "An unexpected error occurred.";
+    let errorDetail = `Request failed with status ${res.status}`;
     try {
       const errorJson = await res.json();
       errorDetail = errorJson.detail || errorDetail;
     } catch {
-      errorDetail = await res.text();
+      const txt = await res.text();
+      if (txt) errorDetail = txt;
     }
     throw new Error(errorDetail);
   }
@@ -211,8 +251,21 @@ export const api = {
       body: JSON.stringify(data),
     }),
   getExportHistory: () => fetcher<ExportHistory[]>("/exports/history"),
-  getExportDownloadUrl: (id: number) => `${API_BASE}/exports/${id}/download`,
-  getDownloadUrl: (id: number) => `${API_BASE}/exports/${id}/download`,
+  getExportDownloadUrl: (id: number) => `${getApiBaseUrl()}/exports/${id}/download`,
+  getDownloadUrl: (id: number) => `${getApiBaseUrl()}/exports/${id}/download`,
+
+  // Platform & AI Settings
+  getSettings: () => fetcher<any>("/settings"),
+  updateSettings: (data: any) =>
+    fetcher<any>("/settings", {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+  testSettingsConnection: (data: any) =>
+    fetcher<any>("/settings/test-connection", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
 
   // AI Configuration Settings
   getAiSettings: () =>
