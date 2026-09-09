@@ -13,14 +13,22 @@ import {
 
 export function getApiBaseUrl(): string {
   if (typeof window !== "undefined") {
+    const isHttps = window.location.protocol === "https:";
     const envUrl = process.env.NEXT_PUBLIC_API_URL;
+
+    // If website is on HTTPS and backend URL is HTTP, browser strictly blocks Mixed Content.
+    // Force the same-origin Next.js reverse-proxy path to guarantee HTTPS delivery.
+    if (isHttps && envUrl && envUrl.startsWith("http://")) {
+      return "/api/backend";
+    }
+
     // If NEXT_PUBLIC_API_URL is set and not pointing to localhost, use it directly (cross-origin mode)
     if (envUrl && !envUrl.includes("localhost") && !envUrl.includes("127.0.0.1")) {
       return envUrl.replace(/\/+$/, "");
     }
     // If user is accessing from localhost/127.0.0.1 (local dev)
     if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
-      return (envUrl || "http://localhost:8000/api/v1").replace(/\/+$/, "");
+      return (envUrl || "http://localhost:8010/api/v1").replace(/\/+$/, "");
     }
     // Deployed to remote (Azure App Service, Azure Container Apps, Custom Domain, etc.):
     // Use relative Next.js rewrite path to eliminate CORS, mixed content, and localhost lookup errors!
@@ -32,7 +40,7 @@ export function getApiBaseUrl(): string {
     process.env.BACKEND_INTERNAL_URL ||
     process.env.BACKEND_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
-    "http://127.0.0.1:8000/api/v1";
+    "http://127.0.0.1:8010/api/v1";
   const trimmed = serverUrl.replace(/\/+$/, "");
   return trimmed.endsWith("/api/v1") ? trimmed : `${trimmed}/api/v1`;
 }

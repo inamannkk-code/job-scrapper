@@ -1,5 +1,6 @@
 import contextlib
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.router import api_router
 from app.core.config import settings
@@ -19,38 +20,56 @@ async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
-        # Ensure newly added columns exist in SQLite without requiring manual table rebuild
-        if "sqlite" in engine.url.drivername:
-            for col, col_type in [
-                ("workspace_id", "TEXT"),
-                ("hiring_company", "VARCHAR(255)"),
-                ("source_id", "INTEGER"),
-                ("source_name_cached", "VARCHAR(255)"),
-                ("source_url", "TEXT"),
-            ]:
-                try:
+        # Ensure newly added columns exist in both SQLite and PostgreSQL without requiring manual table rebuild
+        is_postgres = "postgres" in engine.url.drivername
+
+        job_columns = [
+            ("workspace_id", "VARCHAR(36) DEFAULT '00000000-0000-0000-0000-000000000001'"),
+            ("hiring_company", "VARCHAR(255)"),
+            ("source_id", "INTEGER"),
+            ("source_name_cached", "VARCHAR(255)"),
+            ("source_url", "TEXT"),
+        ]
+        for col, col_type in job_columns:
+            try:
+                if is_postgres:
+                    await conn.execute(text(f"ALTER TABLE jobs ADD COLUMN IF NOT EXISTS {col} {col_type}"))
+                else:
                     await conn.execute(text(f"ALTER TABLE jobs ADD COLUMN {col} {col_type}"))
-                except Exception:
-                    pass
+            except Exception:
+                pass
 
-            for col, col_type in [
-                ("workspace_id", "TEXT"),
-                ("domain", "VARCHAR(255)"),
-                ("favicon_url", "TEXT"),
-                ("custom_name", "VARCHAR(255)"),
-                ("schedule_type", "VARCHAR(64) DEFAULT 'NEVER'"),
-                ("is_auto_fetch_enabled", "BOOLEAN DEFAULT 0"),
-            ]:
-                try:
+        source_columns = [
+            ("workspace_id", "VARCHAR(36) DEFAULT '00000000-0000-0000-0000-000000000001'"),
+            ("domain", "VARCHAR(255)"),
+            ("favicon_url", "TEXT"),
+            ("custom_name", "VARCHAR(255)"),
+            ("schedule_type", "VARCHAR(64) DEFAULT 'NEVER'"),
+            ("is_auto_fetch_enabled", "BOOLEAN DEFAULT FALSE" if is_postgres else "BOOLEAN DEFAULT 0"),
+            ("is_ai_enabled", "BOOLEAN DEFAULT TRUE" if is_postgres else "BOOLEAN DEFAULT 1"),
+            ("job_limit", "INTEGER"),
+            ("rate_limit_delay_seconds", "FLOAT DEFAULT 2.0"),
+            ("health_status", "VARCHAR(64) DEFAULT 'HEALTHY'"),
+            ("current_status", "VARCHAR(64) DEFAULT 'IDLE'"),
+            ("schedule_cron", "VARCHAR(64)"),
+        ]
+        for col, col_type in source_columns:
+            try:
+                if is_postgres:
+                    await conn.execute(text(f"ALTER TABLE sources ADD COLUMN IF NOT EXISTS {col} {col_type}"))
+                else:
                     await conn.execute(text(f"ALTER TABLE sources ADD COLUMN {col} {col_type}"))
-                except Exception:
-                    pass
+            except Exception:
+                pass
 
-            for table in ["folders", "categories", "smart_rules"]:
-                try:
-                    await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN workspace_id TEXT"))
-                except Exception:
-                    pass
+        for table in ["folders", "categories", "smart_rules"]:
+            try:
+                if is_postgres:
+                    await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS workspace_id VARCHAR(36) DEFAULT '00000000-0000-0000-0000-000000000001'"))
+                else:
+                    await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN workspace_id TEXT DEFAULT '00000000-0000-0000-0000-000000000001'"))
+            except Exception:
+                pass
         
         # Seed default workspace if not exists
         check_ws = await conn.execute(
@@ -173,3 +192,20 @@ async def health_check():
         "environment": settings.ENVIRONMENT,
         "version": "1.0.0"
     }
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    import logging
+    logging.getLogger(__name__).exception(f"Unhandled server error at {request.url.path}: {exc}")
+    origin = request.headers.get("origin") or "*"
+    headers = {
+        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Credentials": "true",
+        "Vary": "Origin",
+    }
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Server Error ({type(exc).__name__}): {str(exc)}"},
+        headers=headers,
+    )

@@ -107,31 +107,35 @@ async def list_sources(
     skip: int = 0,
     limit: int = 100,
 ) -> Any:
-    subq = (
-        select(
-            Job.source_id,
-            func.count(distinct(Job.id)).label("cnt")
+    try:
+        subq = (
+            select(
+                Job.source_id,
+                func.count(distinct(Job.id)).label("cnt")
+            )
+            .where(Job.status != JobStatus.TRASH)
+            .group_by(Job.source_id)
+            .subquery()
         )
-        .where(Job.status != JobStatus.TRASH)
-        .group_by(Job.source_id)
-        .subquery()
-    )
-    stmt = (
-        select(Source, func.coalesce(subq.c.cnt, 0).label("job_count"))
-        .outerjoin(subq, subq.c.source_id == Source.id)
-        .order_by(Source.created_at.desc())
-        .offset(skip)
-        .limit(limit)
-    )
-    result = await db.execute(stmt)
-    rows = result.all()
+        stmt = (
+            select(Source, func.coalesce(subq.c.cnt, 0).label("job_count"))
+            .outerjoin(subq, subq.c.source_id == Source.id)
+            .order_by(Source.created_at.desc())
+            .offset(skip)
+            .limit(limit)
+        )
+        result = await db.execute(stmt)
+        rows = result.all()
 
-    response_items = []
-    for source, count in rows:
-        resp = SourceResponse.model_validate(source)
-        resp.total_jobs = count
-        response_items.append(resp)
-    return response_items
+        response_items = []
+        for source, count in rows:
+            resp = SourceResponse.model_validate(source)
+            resp.total_jobs = count
+            response_items.append(resp)
+        return response_items
+    except Exception as e:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to retrieve sources from database: {str(e)}")
 
 
 
@@ -140,65 +144,69 @@ async def create_source(
     source_in: SourceCreate,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    schedule_type = source_in.schedule_type or ScheduleType.NEVER
-    if schedule_type == ScheduleType.NEVER:
-        is_auto_fetch = False
-        schedule_cron = None
-    else:
-        is_auto_fetch = True if source_in.is_auto_fetch_enabled is not False else False
-        schedule_cron = source_in.schedule_cron or SCHEDULE_CRON_MAP.get(schedule_type)
+    try:
+        schedule_type = source_in.schedule_type or ScheduleType.NEVER
+        if schedule_type == ScheduleType.NEVER:
+            is_auto_fetch = False
+            schedule_cron = None
+        else:
+            is_auto_fetch = True if source_in.is_auto_fetch_enabled is not False else False
+            schedule_cron = source_in.schedule_cron or SCHEDULE_CRON_MAP.get(schedule_type)
 
-    # Check if URL already exists; if so, update parameters and return existing source
-    stmt = select(Source).where(Source.url == source_in.url)
-    res = await db.execute(stmt)
-    existing = res.scalar_one_or_none()
-    if existing:
-        existing.name = source_in.name
-        existing.custom_name = source_in.custom_name or source_in.name
-        existing.target_categories = source_in.target_categories or []
-        existing.target_keywords = source_in.target_keywords or {}
-        existing.schedule_type = schedule_type
-        existing.is_auto_fetch_enabled = is_auto_fetch
-        existing.schedule_cron = schedule_cron
-        existing.is_ai_enabled = source_in.is_ai_enabled
-        if source_in.job_limit is not None:
-            existing.job_limit = source_in.job_limit
-        if source_in.ats_type:
-            existing.ats_type = source_in.ats_type
-        if source_in.scraper_type:
-            existing.scraper_type = source_in.scraper_type
+        # Check if URL already exists; if so, update parameters and return existing source
+        stmt = select(Source).where(Source.url == source_in.url)
+        res = await db.execute(stmt)
+        existing = res.scalar_one_or_none()
+        if existing:
+            existing.name = source_in.name
+            existing.custom_name = source_in.custom_name or source_in.name
+            existing.target_categories = source_in.target_categories or []
+            existing.target_keywords = source_in.target_keywords or {}
+            existing.schedule_type = schedule_type
+            existing.is_auto_fetch_enabled = is_auto_fetch
+            existing.schedule_cron = schedule_cron
+            existing.is_ai_enabled = source_in.is_ai_enabled
+            if source_in.job_limit is not None:
+                existing.job_limit = source_in.job_limit
+            if source_in.ats_type:
+                existing.ats_type = source_in.ats_type
+            if source_in.scraper_type:
+                existing.scraper_type = source_in.scraper_type
+            await db.commit()
+            await db.refresh(existing)
+
+            job_cnt_stmt = select(func.count(JobSource.id)).where(JobSource.source_id == existing.id)
+            count = (await db.execute(job_cnt_stmt)).scalar() or 0
+            resp = SourceResponse.model_validate(existing)
+            resp.total_jobs = count
+            return resp
+
+        source = Source(
+            name=source_in.name,
+            custom_name=source_in.custom_name or source_in.name,
+            url=source_in.url,
+            scraper_type=source_in.scraper_type,
+            ats_type=source_in.ats_type,
+            target_categories=source_in.target_categories or [],
+            target_keywords=source_in.target_keywords or {},
+            schedule_type=schedule_type,
+            is_auto_fetch_enabled=is_auto_fetch,
+            schedule_cron=schedule_cron,
+            is_ai_enabled=source_in.is_ai_enabled,
+            rate_limit_delay_seconds=source_in.rate_limit_delay_seconds or 2.0,
+            job_limit=source_in.job_limit,
+            health_status=HealthStatus.HEALTHY,
+            current_status=SourceCurrentStatus.IDLE,
+        )
+        db.add(source)
         await db.commit()
-        await db.refresh(existing)
-
-        job_cnt_stmt = select(func.count(JobSource.id)).where(JobSource.source_id == existing.id)
-        count = (await db.execute(job_cnt_stmt)).scalar() or 0
-        resp = SourceResponse.model_validate(existing)
-        resp.total_jobs = count
+        await db.refresh(source)
+        resp = SourceResponse.model_validate(source)
+        resp.total_jobs = 0
         return resp
-
-    source = Source(
-        name=source_in.name,
-        custom_name=source_in.custom_name or source_in.name,
-        url=source_in.url,
-        scraper_type=source_in.scraper_type,
-        ats_type=source_in.ats_type,
-        target_categories=source_in.target_categories or [],
-        target_keywords=source_in.target_keywords or {},
-        schedule_type=schedule_type,
-        is_auto_fetch_enabled=is_auto_fetch,
-        schedule_cron=schedule_cron,
-        is_ai_enabled=source_in.is_ai_enabled,
-        rate_limit_delay_seconds=source_in.rate_limit_delay_seconds or 2.0,
-        job_limit=source_in.job_limit,
-        health_status=HealthStatus.HEALTHY,
-        current_status=SourceCurrentStatus.IDLE,
-    )
-    db.add(source)
-    await db.commit()
-    await db.refresh(source)
-    resp = SourceResponse.model_validate(source)
-    resp.total_jobs = 0
-    return resp
+    except Exception as e:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to create or update source: {str(e)}")
 
 
 @router.get("/{source_id}", response_model=SourceResponse)
