@@ -63,3 +63,55 @@ def test_target_sources_strategy_routing():
         assert detected_ats in (ATSType.UNKNOWN, ATSType.GENERIC)
         scraper = SourceDetector.get_scraper_for_type(detected_ats)
         assert scraper is not None
+
+
+@pytest.mark.asyncio
+async def test_all_19_ats_types_database_persistence(db_session):
+    from app.models.source import Source, ScheduleType, HealthStatus, SourceCurrentStatus
+    from app.models.workspace import Workspace
+    from sqlalchemy import select
+
+    ws = Workspace(id="test-ws-ats", name="ATS Test WS", description="Testing ATS enums")
+    db_session.add(ws)
+    await db_session.commit()
+
+    # Verify all 19 enum types exist
+    all_ats_types = list(ATSType)
+    assert len(all_ats_types) >= 19
+    assert ATSType.EAZERECRUIT in all_ats_types
+    assert ATSType.SMARTRECRUITERS in all_ats_types
+    assert ATSType.FINANCEJOBS in all_ats_types
+    assert ATSType.SINGLE_PAGE in all_ats_types
+
+    # Create and persist a source for every ATS type
+    for idx, ats in enumerate(all_ats_types):
+        source = Source(
+            name=f"Source {ats.value}",
+            custom_name=f"Custom {ats.value}",
+            url=f"https://test-{ats.value.lower()}-{idx}.example.com/careers",
+            scraper_type=ScraperType.ATS if ats != ATSType.GENERIC else ScraperType.GENERIC,
+            ats_type=ats,
+            current_status=SourceCurrentStatus.IDLE,
+            schedule_type=ScheduleType.NEVER,
+            is_auto_fetch_enabled=False,
+            workspace_id=ws.id,
+            health_status=HealthStatus.HEALTHY,
+        )
+        db_session.add(source)
+
+    await db_session.commit()
+
+    # Query back and verify every ATS type was saved and restored correctly without truncation
+    result = await db_session.execute(select(Source).where(Source.workspace_id == ws.id))
+    saved_sources = result.scalars().all()
+    assert len(saved_sources) == len(all_ats_types)
+    saved_ats_set = {s.ats_type for s in saved_sources}
+    for ats in all_ats_types:
+        assert ats in saved_ats_set, f"ATSType {ats} was not preserved in database"
+
+    # Specifically check EazeRecruit (11 characters, which previously failed on VARCHAR(10))
+    eaze = next(s for s in saved_sources if s.ats_type == ATSType.EAZERECRUIT)
+    assert eaze.ats_type == ATSType.EAZERECRUIT
+    assert eaze.ats_type.value == "EAZERECRUIT"
+    assert len(eaze.ats_type.value) == 11
+

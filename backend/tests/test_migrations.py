@@ -49,10 +49,16 @@ def test_alembic_upgrade_head(tmp_path):
     for table in expected_tables:
         assert table in tables, f"Expected table '{table}' was not created by migration"
 
-    # Verify workspaces table columns
-    ws_columns = [col["name"] for col in inspector.get_columns("workspaces")]
-    assert "id" in ws_columns
-    assert "name" in ws_columns
-    assert "description" in ws_columns
+    # Verify sources table columns widened and added in b3b4c5d6e7f8
+    source_columns = [col["name"] for col in inspector.get_columns("sources")]
+    assert "ats_type" in source_columns
+    assert "schedule_type" in source_columns
+    assert "is_auto_fetch_enabled" in source_columns
+    assert "job_limit" in source_columns
+
+    with engine.connect() as conn:
+        version_row = conn.execute(sa.text("SELECT version_num FROM alembic_version")).fetchone()
+        assert version_row is not None
+        assert version_row[0] == "b3b4c5d6e7f8"
 
     engine.dispose()

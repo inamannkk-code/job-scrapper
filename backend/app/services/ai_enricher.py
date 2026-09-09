@@ -210,7 +210,11 @@ class AIEnrichmentService:
     ) -> Optional[ExtractedJob]:
         raw_title = current_job.title if current_job else ""
         content_to_enrich = raw_text or (current_job.description_markdown if current_job else "")
-        ai_data = await enrich_job_with_ai(raw_title, content_to_enrich, workspace_id)
+        try:
+            ai_data = await enrich_job_with_ai(raw_title, content_to_enrich, workspace_id)
+        except Exception:
+            return current_job
+
         if not ai_data:
             return current_job
 

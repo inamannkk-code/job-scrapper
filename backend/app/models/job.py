@@ -84,11 +84,11 @@ class Job(Base):
     city: Mapped[Optional[str]] = mapped_column(String(100), index=True, nullable=True)
     
     remote_type: Mapped[RemoteType] = mapped_column(
-        SAEnum(RemoteType, native_enum=False), default=RemoteType.UNKNOWN, index=True, nullable=False
+        SAEnum(RemoteType, native_enum=False, length=64, create_constraint=False), default=RemoteType.UNKNOWN, index=True, nullable=False
     )
     employment_type: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     experience_level: Mapped[ExperienceLevel] = mapped_column(
-        SAEnum(ExperienceLevel, native_enum=False), default=ExperienceLevel.UNKNOWN, index=True, nullable=False
+        SAEnum(ExperienceLevel, native_enum=False, length=64, create_constraint=False), default=ExperienceLevel.UNKNOWN, index=True, nullable=False
     )
 
     # Salary Data
@@ -108,7 +108,7 @@ class Job(Base):
     description_markdown: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     
     status: Mapped[JobStatus] = mapped_column(
-        SAEnum(JobStatus, native_enum=False), default=JobStatus.INBOX, index=True, nullable=False
+        SAEnum(JobStatus, native_enum=False, length=64, create_constraint=False), default=JobStatus.INBOX, index=True, nullable=False
     )
     
     is_ai_enriched: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
