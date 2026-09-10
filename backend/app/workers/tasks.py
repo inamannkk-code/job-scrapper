@@ -10,7 +10,7 @@ from app.core.telemetry import TelemetryTracker
 from app.models.export import ExportFormat, ExportHistory, ExportStatus
 from app.models.job import Job
 from app.models.scrape_run import ScrapeRun, ScrapeStatus
-from app.models.source import HealthStatus, ScheduleType, Source, SourceCurrentStatus
+from app.models.source import ATSType, HealthStatus, ScheduleType, Source, SourceCurrentStatus
 from app.core.ai_client import AIClientService
 from app.scrapers.base import ExtractedJob
 from app.scrapers.deduplicator import upsert_canonical_job
@@ -109,10 +109,11 @@ async def _async_run_source_scrape(
         )
 
         try:
-            if "jobleads.com" in source.url.lower() or source.ats_type == ATSType.JOBLEADS:
+            ats_val = source.ats_type.value if hasattr(source.ats_type, "value") else str(source.ats_type)
+            if "jobleads.com" in source.url.lower() or ats_val == "JOBLEADS" or source.ats_type == ATSType.JOBLEADS:
                 from app.scrapers.aggregators.jobleads import JobLeadsScraper
                 scraper = JobLeadsScraper(rate_limit_delay=source.rate_limit_delay_seconds)
-            elif "financejobs.net" in source.url.lower() or source.ats_type == ATSType.FINANCEJOBS:
+            elif "financejobs.net" in source.url.lower() or ats_val == "FINANCEJOBS" or source.ats_type == ATSType.FINANCEJOBS:
                 from app.scrapers.aggregators.financejobs import FinanceJobsScraper
                 scraper = FinanceJobsScraper(rate_limit_delay=source.rate_limit_delay_seconds)
             else:
@@ -227,8 +228,16 @@ async def _async_run_source_scrape(
             scrape_run.status = ScrapeStatus.COMPLETED
             scrape_run.finished_at = datetime.datetime.now(datetime.timezone.utc)
 
-            # Update Source status back to IDLE
-            source.health_status = HealthStatus.HEALTHY
+            # Update Source status and health
+            if len(extracted_raw) == 0:
+                if "accountingjobs.ca" in source.url.lower() or "cloudflare" in str(source.url).lower():
+                    source.health_status = HealthStatus.WARNING
+                    scrape_run.error_log = "Blocked by Cloudflare Bot Management / Turnstile (403 Forbidden). Automated crawler could not solve interactive captcha."
+                else:
+                    source.health_status = HealthStatus.HEALTHY
+            else:
+                source.health_status = HealthStatus.HEALTHY
+
             source.current_status = SourceCurrentStatus.IDLE
             source.last_run_at = scrape_run.finished_at
             

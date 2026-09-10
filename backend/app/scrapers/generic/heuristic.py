@@ -968,6 +968,16 @@ class GenericHeuristicScraper(BaseScraper):
                 except Exception:
                     pass
 
+                # If still stuck on Cloudflare challenge screen, exit immediately without wasting time scrolling
+                try:
+                    current_title = await page.title()
+                    if "Just a moment..." in current_title or "cloudflare" in current_title.lower():
+                        content = await page.content()
+                        await browser.close()
+                        return [], {}, content
+                except Exception:
+                    pass
+
                 # 1. Expand content via Load More clicks
                 await self.handle_load_more_clicks(page, max_clicks=25)
                 # 2. Expand content via incremental infinite scroll with cumulative harvesting
