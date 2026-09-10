@@ -43,11 +43,16 @@ def test_target_sources_strategy_routing():
     # 11. EazeRecruit ATS
     assert SourceDetector.detect_ats_from_url("https://ats.eazerecruit.com/") == ATSType.EAZERECRUIT
 
-    # 12. Generic Job Boards / Aggregators / Single Page
+    # 12. JobLeads Portal
+    assert SourceDetector.detect_ats_from_url("https://www.jobleads.com/home") == ATSType.JOBLEADS
+    assert SourceDetector.detect_ats_from_url("https://www.jobleads.com/in/jobs") == ATSType.JOBLEADS
+
+    # 13. FinanceJobs Portal
+    assert SourceDetector.detect_ats_from_url("https://www.financejobs.net") == ATSType.FINANCEJOBS
+
+    # 14. Generic Job Boards / Aggregators / Single Page
     generic_urls = [
         "https://www.accountingjobs.ca/jobs",
-        "https://www.financejobs.net",
-        "https://www.jobleads.com/home",
         "https://in.jooble.org/jobs-us%20tax%20/Bangalore",
         "https://www.randstad.in/jobs/s-finance/",
         "https://www.silverrframe.in/private-jobs/wipro-analyst-2026-investment-banking-bengaluru-msrlcc3t",
@@ -63,6 +68,21 @@ def test_target_sources_strategy_routing():
         assert detected_ats in (ATSType.UNKNOWN, ATSType.GENERIC)
         scraper = SourceDetector.get_scraper_for_type(detected_ats)
         assert scraper is not None
+
+
+@pytest.mark.asyncio
+async def test_jobleads_india_extraction():
+    from app.scrapers.aggregators.jobleads import JobLeadsScraper
+
+    scraper = JobLeadsScraper()
+    jobs = await scraper.scrape("https://www.jobleads.com/in/jobs", job_limit=5)
+    assert len(jobs) > 0
+    for j in jobs:
+        assert j.title
+        assert j.company
+        assert j.apply_url
+        assert "jobleads.com" in j.extracted_metadata.get("jobleads_url", "")
+        assert j.country in ["India", "IN"]
 
 
 @pytest.mark.asyncio

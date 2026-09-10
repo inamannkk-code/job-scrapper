@@ -109,10 +109,17 @@ async def _async_run_source_scrape(
         )
 
         try:
-            scraper = SourceDetector.get_scraper_for_type(
-                source.ats_type,
-                rate_limit_delay=source.rate_limit_delay_seconds
-            )
+            if "jobleads.com" in source.url.lower() or source.ats_type == ATSType.JOBLEADS:
+                from app.scrapers.aggregators.jobleads import JobLeadsScraper
+                scraper = JobLeadsScraper(rate_limit_delay=source.rate_limit_delay_seconds)
+            elif "financejobs.net" in source.url.lower() or source.ats_type == ATSType.FINANCEJOBS:
+                from app.scrapers.aggregators.financejobs import FinanceJobsScraper
+                scraper = FinanceJobsScraper(rate_limit_delay=source.rate_limit_delay_seconds)
+            else:
+                scraper = SourceDetector.get_scraper_for_type(
+                    source.ats_type,
+                    rate_limit_delay=source.rate_limit_delay_seconds
+                )
             
             # Extract configured job limit (if any)
             job_limit = getattr(source, "job_limit", None)
@@ -120,9 +127,17 @@ async def _async_run_source_scrape(
                 job_limit = source.target_keywords.get("job_limit") or source.target_keywords.get("max_jobs")
 
             try:
-                extracted_raw: List[ExtractedJob] = await scraper.scrape(source.url, job_limit=job_limit)
+                extracted_raw: List[ExtractedJob] = await scraper.scrape(
+                    source.url,
+                    job_limit=job_limit,
+                    target_categories=source.target_categories,
+                    target_keywords=source.target_keywords,
+                )
             except TypeError:
-                extracted_raw: List[ExtractedJob] = await scraper.scrape(source.url)
+                try:
+                    extracted_raw: List[ExtractedJob] = await scraper.scrape(source.url, job_limit=job_limit)
+                except TypeError:
+                    extracted_raw: List[ExtractedJob] = await scraper.scrape(source.url)
 
             if job_limit and isinstance(job_limit, int) and job_limit > 0:
                 extracted_raw = extracted_raw[:job_limit]

@@ -127,6 +127,10 @@ class SourceDetector:
             return ATSType.BAMBOOHR
         elif "eazerecruit.com" in url_lower:
             return ATSType.EAZERECRUIT
+        elif "jobleads.com" in url_lower:
+            return ATSType.JOBLEADS
+        elif "financejobs.net" in url_lower:
+            return ATSType.FINANCEJOBS
         return ATSType.UNKNOWN
 
     @classmethod
@@ -254,14 +258,18 @@ class SourceDetector:
             ATSType.FINANCEJOBS,
         ]
 
-        scraper_type = ScraperType.ATS if ats_type in known_ats_list else ScraperType.GENERIC
-        if "jobleads.com" in safe_url.lower():
+        if "jobleads.com" in safe_url.lower() or ats_type == ATSType.JOBLEADS:
+            ats_type = ATSType.JOBLEADS
+            scraper_type = ScraperType.ATS
             scraper = JobLeadsScraper()
             detected_strategy = "JobLeads Directory / Nuxt 3 Engine"
-        elif "financejobs.net" in safe_url.lower():
+        elif "financejobs.net" in safe_url.lower() or ats_type == ATSType.FINANCEJOBS:
+            ats_type = ATSType.FINANCEJOBS
+            scraper_type = ScraperType.ATS
             scraper = FinanceJobsScraper()
             detected_strategy = "FinanceJobs Network Search API"
         else:
+            scraper_type = ScraperType.ATS if ats_type in known_ats_list else ScraperType.GENERIC
             scraper = cls.get_scraper_for_type(ats_type)
         
         extracted_jobs: List[ExtractedJob] = []
@@ -279,6 +287,17 @@ class SourceDetector:
                     extracted_jobs = []
             else:
                 extracted_jobs = []
+
+        if not page_title:
+            if "jobleads.com" in safe_url.lower() or ats_type == ATSType.JOBLEADS:
+                country_m = re.search(r"^https?://[^/]+/([a-z]{2})", safe_url.lower())
+                c_label = f" ({country_m.group(1).upper()})" if country_m else ""
+                page_title = f"JobLeads Portal{c_label}"
+            elif "financejobs.net" in safe_url.lower() or ats_type == ATSType.FINANCEJOBS:
+                page_title = "FinanceJobs Network"
+            elif ats_type != ATSType.UNKNOWN:
+                netloc = urlparse(safe_url).netloc.replace("www.", "").split(".")[0].title()
+                page_title = f"{netloc} ({ats_type.value})"
 
         if extracted_jobs:
             confidence = 0.98 if scraper_type == ScraperType.ATS else (0.92 if "JSON-LD" in detected_strategy or "WordPress" in detected_strategy else 0.88)

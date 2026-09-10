@@ -31,7 +31,7 @@ async def test_user_flow_8_sources_analysis_and_test_mode():
     """
     sources_to_verify = [
         ("https://www.accountingjobs.ca/jobs", ATSType.UNKNOWN, ScraperType.GENERIC),
-        ("https://www.financejobs.net", ATSType.UNKNOWN, ScraperType.GENERIC),
+        ("https://www.financejobs.net", ATSType.FINANCEJOBS, ScraperType.ATS),
         ("https://in.jooble.org/jobs-us%20tax%20/Bangalore", ATSType.UNKNOWN, ScraperType.GENERIC),
         ("https://www.randstad.in/jobs/s-finance/", ATSType.UNKNOWN, ScraperType.GENERIC),
         ("https://www.silverrframe.in/private-jobs/wipro-analyst-2026-investment-banking-bengaluru-msrlcc3t", ATSType.UNKNOWN, ScraperType.GENERIC),
