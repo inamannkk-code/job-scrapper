@@ -26,6 +26,8 @@ import {
   FolderPlus,
   SlidersHorizontal,
   Hash,
+  ShieldAlert,
+  AlertTriangle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,6 +51,8 @@ import {
 } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
 import { AnalyzeResponse, LiveProgress, ScheduleType } from "@/types";
+import { diagnoseError } from "@/lib/diagnostics";
+import { ErrorDiagnosticsCard } from "@/components/shared/error-diagnostics";
 
 const PRESET_CATEGORIES = [
   "Tax",
@@ -317,15 +321,12 @@ export function URLAnalyzer() {
         </CardContent>
       </Card>
 
-      {/* Error Banner */}
+      {/* Error Diagnostics Banner */}
       {error && (
-        <div className="p-4 rounded-xl border border-red-200 bg-red-50 dark:bg-red-950/30 dark:border-red-800 text-red-700 dark:text-red-300 flex items-start gap-3 text-sm">
-          <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" />
-          <div>
-            <div className="font-semibold">{result ? "Action Failed" : "Analysis Failed"}</div>
-            <div className="text-xs mt-0.5 whitespace-pre-wrap">{error}</div>
-          </div>
-        </div>
+        <ErrorDiagnosticsCard
+          diagnostic={diagnoseError(error, url)}
+          onDismiss={() => setError(null)}
+        />
       )}
 
       {/* Analysis & Test Mode Preview Result */}
@@ -609,15 +610,44 @@ export function URLAnalyzer() {
                   </span>
                 </div>
 
-                {result.sample_jobs.length === 0 ? (
+                {result.diagnostic_details?.is_blocked || result.detected_strategy.includes("Cloudflare") ? (
+                  <div className="p-4 rounded-xl border border-amber-300 bg-amber-50/70 dark:bg-amber-950/30 dark:border-amber-800 space-y-2.5 text-xs text-amber-950 dark:text-amber-200">
+                    <div className="font-semibold flex items-center gap-2 text-amber-900 dark:text-amber-100 text-sm">
+                      <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0" />
+                      Anti-Bot Verification Detected (Cloudflare Turnstile)
+                    </div>
+                    <div className="text-xs text-amber-800 dark:text-amber-300 leading-relaxed space-y-1">
+                      <p>
+                        <strong className="text-amber-950 dark:text-amber-100">Why 0 jobs were extracted: </strong>
+                        {result.diagnostic_details?.explanation ||
+                          "This website enforces Cloudflare Turnstile bot verification. Automated crawlers receive an interactive captcha interstitial ('Just a moment...') rather than the job listings."}
+                      </p>
+                    </div>
+                    <div className="p-3 bg-white/80 dark:bg-slate-900/80 rounded-lg border border-amber-200 dark:border-amber-800/60 text-xs">
+                      <span className="font-semibold text-blue-700 dark:text-blue-300 mr-1.5">
+                        Recommended Fix:
+                      </span>
+                      <span className="text-slate-700 dark:text-slate-300">
+                        {result.diagnostic_details?.suggestion ||
+                          "Automated headless scraping is blocked on this specific domain. Search for the employer's direct ATS career board (e.g. Greenhouse, Lever, Workday) or public job platforms (e.g. JobLeads, LinkedIn) which do not enforce interactive captcha challenges."}
+                      </span>
+                    </div>
+                  </div>
+                ) : result.sample_jobs.length === 0 ? (
                   <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/50 dark:bg-blue-950/20 dark:border-blue-900/50 space-y-1.5 text-xs text-blue-900 dark:text-blue-200">
                     <div className="font-semibold flex items-center gap-2">
                       <Sparkles className="h-4 w-4 text-blue-600 shrink-0" />
                       Dynamic Browser & Infinite Scroll Ingestion Ready
                     </div>
                     <div className="text-[11px] text-blue-800/80 dark:text-blue-300/80 leading-relaxed">
-                      This job board uses dynamic JavaScript rendering, split two-pane listings, or infinite scrolling. The complete browser crawler will automatically traverse pages, scroll containers, and harvest all positions upon starting full ingestion.
+                      {result.diagnostic_details?.explanation ||
+                        "This job board uses dynamic JavaScript rendering, split two-pane listings, or infinite scrolling. The complete browser crawler will automatically traverse pages, scroll containers, and harvest all positions upon starting full ingestion."}
                     </div>
+                    {result.diagnostic_details?.suggestion && (
+                      <div className="text-[11px] text-blue-700 dark:text-blue-300 pt-1">
+                        <strong>Tip: </strong>{result.diagnostic_details.suggestion}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="rounded-lg border border-slate-200 dark:border-slate-800 overflow-hidden">
@@ -675,12 +705,21 @@ export function URLAnalyzer() {
                 <Button
                   onClick={handleSaveAndRun}
                   disabled={savingSource}
-                  className="bg-blue-600 hover:bg-blue-700 text-white text-xs h-9 gap-1.5 shadow-sm"
+                  className={
+                    result.diagnostic_details?.is_blocked
+                      ? "bg-amber-600 hover:bg-amber-700 text-white text-xs h-9 gap-1.5 shadow-sm"
+                      : "bg-blue-600 hover:bg-blue-700 text-white text-xs h-9 gap-1.5 shadow-sm"
+                  }
                 >
                   {savingSource ? (
                     <>
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       Registering & Launching...
+                    </>
+                  ) : result.diagnostic_details?.is_blocked ? (
+                    <>
+                      <AlertTriangle className="h-3.5 w-3.5 text-white" />
+                      Force Ingestion (Cloudflare Protected)
                     </>
                   ) : (
                     <>

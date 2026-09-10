@@ -70,14 +70,24 @@ async function fetcher<T>(endpoint: string, options?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     let errorDetail = `Request failed with status ${res.status}`;
+    let diagnosticDetails: any = null;
     try {
       const errorJson = await res.json();
-      errorDetail = errorJson.detail || errorDetail;
+      if (typeof errorJson.detail === "object" && errorJson.detail !== null) {
+        errorDetail = errorJson.detail.message || errorJson.detail.explanation || JSON.stringify(errorJson.detail);
+        diagnosticDetails = errorJson.detail;
+      } else {
+        errorDetail = errorJson.detail || errorDetail;
+        diagnosticDetails = errorJson.diagnostic_details || null;
+      }
     } catch {
       const txt = await res.text();
       if (txt) errorDetail = txt;
     }
-    throw new Error(errorDetail);
+    const err = new Error(errorDetail) as any;
+    err.statusCode = res.status;
+    err.diagnosticDetails = diagnosticDetails;
+    throw err;
   }
 
   return res.json();

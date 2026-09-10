@@ -1,6 +1,6 @@
 import asyncio
 import re
-from typing import Tuple, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 import httpx
 from bs4 import BeautifulSoup
@@ -173,10 +173,10 @@ class SourceDetector:
     @classmethod
     async def analyze_url(
         cls, url: str, is_ai_enabled: bool = False
-    ) -> Tuple[ScraperType, ATSType, str, List[ExtractedJob], float, Optional[str]]:
+    ) -> Tuple[ScraperType, ATSType, str, List[ExtractedJob], float, Optional[str], Optional[Dict[str, Any]], Optional[str]]:
         """
         Validates target against SSRF, performs deep inspection, detects strategy archetype or JSON-LD,
-        executes sample extraction, and computes confidence score.
+        executes sample extraction, and computes confidence score with root-cause error diagnostics.
         """
         # SSRF Security Validation
         safe_url = validate_safe_url(url)
@@ -185,6 +185,8 @@ class SourceDetector:
         strategy = detect_strategy(safe_url)
         detected_strategy = f"URL Domain Signature ({strategy.upper()})"
         page_title = None
+        warning_reason: Optional[str] = None
+        diagnostic_details: Optional[Dict[str, Any]] = None
 
         if ats_type == ATSType.UNKNOWN:
             try:
@@ -200,6 +202,17 @@ class SourceDetector:
                     if html and ("Just a moment..." in html or "Performing security verification" in html or "challenges.cloudflare.com" in html):
                         detected_strategy = "Cloudflare Protected (Managed Challenge)"
                         ats_type = ATSType.GENERIC
+                        domain_name = urlparse(safe_url).netloc.replace("www.", "")
+                        page_title = f"{domain_name.title()} (Cloudflare Protected)"
+                        warning_reason = "Protected by Cloudflare Turnstile / Bot Management interactive human verification."
+                        diagnostic_details = {
+                            "is_blocked": True,
+                            "block_type": "CLOUDFLARE_TURNSTILE",
+                            "status_code": resp.status_code,
+                            "domain": domain_name,
+                            "explanation": f"The target website ({domain_name}) protects its job catalog with Cloudflare Bot Management (Turnstile Captcha). Automated web crawlers receive an interactive verification interstitial ('Just a moment...') which prevents automated extraction.",
+                            "suggestion": "Automated headless scraping is blocked by Cloudflare's interactive captcha. To scrape positions from employers on this site, try looking up the employer's direct ATS career portal (e.g. Greenhouse, Lever, Workday) or using alternative job platforms (e.g. JobLeads, LinkedIn).",
+                        }
                     elif soup:
                         # Detect embedded widgets or framework signatures
                         if re.search(r'greenhouse\.io|grnh\.se', html, re.I):
@@ -235,9 +248,17 @@ class SourceDetector:
                     else:
                         ats_type = ATSType.GENERIC
                         detected_strategy = "Adaptive DOM / CSS Heuristic"
-            except Exception:
+            except Exception as probe_err:
                 ats_type = ATSType.GENERIC
                 detected_strategy = "Generic Fallback (Connection Error)"
+                err_str = str(probe_err)
+                if "timeout" in err_str.lower():
+                    diagnostic_details = {
+                        "is_blocked": False,
+                        "block_type": "TIMEOUT",
+                        "explanation": f"Connection probe timed out connecting to {urlparse(safe_url).netloc}. The server took longer than 6 seconds to respond.",
+                        "suggestion": "Check if the website is accessible in your browser. The host may be experiencing downtime or rate limiting.",
+                    }
 
         known_ats_list = [
             ATSType.GREENHOUSE,
@@ -273,20 +294,24 @@ class SourceDetector:
             scraper = cls.get_scraper_for_type(ats_type)
         
         extracted_jobs: List[ExtractedJob] = []
-        try:
+
+        # If already identified as blocked by Cloudflare, skip the 25s slow Playwright timeout
+        is_blocked = diagnostic_details and diagnostic_details.get("is_blocked", False)
+        if not is_blocked:
             try:
-                extracted_jobs = await asyncio.wait_for(scraper.scrape(safe_url, job_limit=5), timeout=25.0)
-            except TypeError:
-                extracted_jobs = await asyncio.wait_for(scraper.scrape(safe_url), timeout=25.0)
-        except Exception:
-            if ats_type != ATSType.GENERIC:
-                generic_scraper = GenericHeuristicScraper()
                 try:
-                    extracted_jobs = await asyncio.wait_for(generic_scraper.scrape(safe_url, job_limit=5), timeout=25.0)
-                except Exception:
+                    extracted_jobs = await asyncio.wait_for(scraper.scrape(safe_url, job_limit=5), timeout=25.0)
+                except TypeError:
+                    extracted_jobs = await asyncio.wait_for(scraper.scrape(safe_url), timeout=25.0)
+            except Exception:
+                if ats_type != ATSType.GENERIC:
+                    generic_scraper = GenericHeuristicScraper()
+                    try:
+                        extracted_jobs = await asyncio.wait_for(generic_scraper.scrape(safe_url, job_limit=5), timeout=25.0)
+                    except Exception:
+                        extracted_jobs = []
+                else:
                     extracted_jobs = []
-            else:
-                extracted_jobs = []
 
         if not page_title:
             if "jobleads.com" in safe_url.lower() or ats_type == ATSType.JOBLEADS:
@@ -302,6 +327,14 @@ class SourceDetector:
         if extracted_jobs:
             confidence = 0.98 if scraper_type == ScraperType.ATS else (0.92 if "JSON-LD" in detected_strategy or "WordPress" in detected_strategy else 0.88)
         else:
-            confidence = 0.90 if scraper_type == ScraperType.ATS else 0.85
+            confidence = 0.50 if is_blocked else (0.90 if scraper_type == ScraperType.ATS else 0.85)
+            if not diagnostic_details:
+                domain_name = urlparse(safe_url).netloc
+                diagnostic_details = {
+                    "is_blocked": False,
+                    "block_type": "EMPTY_CATALOG",
+                    "explanation": f"The analyzer connected to {domain_name}, but did not find structured job cards or recognized ATS schemas on this specific URL.",
+                    "suggestion": "If this is a general homepage or directory, try providing a direct link to the '/jobs', '/careers', or search results page."
+                }
 
-        return scraper_type, ats_type, detected_strategy, extracted_jobs, confidence, page_title
+        return scraper_type, ats_type, detected_strategy, extracted_jobs, confidence, page_title, diagnostic_details, warning_reason

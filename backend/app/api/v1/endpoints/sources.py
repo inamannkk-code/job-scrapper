@@ -32,7 +32,7 @@ async def analyze_source_url(req: AnalyzeUrlRequest) -> Any:
     or JSON-LD JobPosting schema, extracts sample jobs, and computes confidence score.
     """
     try:
-        scraper_type, ats_type, strategy, sample_jobs_raw, confidence, page_title = await SourceDetector.analyze_url(
+        scraper_type, ats_type, strategy, sample_jobs_raw, confidence, page_title, diagnostics, warning_reason = await SourceDetector.analyze_url(
             url=req.url,
             is_ai_enabled=req.is_ai_enabled
         )
@@ -60,10 +60,40 @@ async def analyze_source_url(req: AnalyzeUrlRequest) -> Any:
             discovered_jobs_count=len(sample_jobs_raw),
             sample_jobs=samples,
             confidence_score=confidence,
-            metadata={"sample_count": len(samples)}
+            metadata={"sample_count": len(samples)},
+            warning_reason=warning_reason,
+            diagnostic_details=diagnostics,
         )
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Failed to analyze URL: {str(e)}")
+        err_str = str(e)
+        status_code = 400
+        category = "GENERAL"
+        explanation = err_str
+        suggestion = "Please verify the URL format and ensure the target website is online."
+
+        if "timeout" in err_str.lower():
+            category = "TIMEOUT"
+            explanation = "The connection timed out while inspecting the website. The server may be unusually slow, under heavy load, or blocking automated requests."
+            suggestion = "Try opening the link in your browser or paste a direct category/search subpage."
+        elif "ssrf" in err_str.lower() or "private" in err_str.lower():
+            category = "SSRF_BLOCKED"
+            explanation = "Security policy prevented accessing private, localhost, or reserved IP addresses."
+            suggestion = "Please enter a valid public website URL."
+        elif "cloudflare" in err_str.lower() or "turnstile" in err_str.lower():
+            category = "CLOUDFLARE_TURNSTILE"
+            explanation = "Target website is protected by Cloudflare Bot Management / Turnstile captcha challenge."
+            suggestion = "Headless scrapers cannot solve interactive Turnstile captchas on this domain. Try the employer's direct ATS link."
+
+        raise HTTPException(
+            status_code=status_code,
+            detail={
+                "message": f"Failed to analyze URL: {err_str}",
+                "category": category,
+                "explanation": explanation,
+                "suggestion": suggestion,
+                "url": req.url,
+            }
+        )
 
 
 @router.post("/test-extraction", response_model=AnalyzeUrlResponse)
@@ -206,7 +236,27 @@ async def create_source(
         return resp
     except Exception as e:
         await db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to create or update source: {str(e)}")
+        err_str = str(e)
+        category = "DATABASE"
+        explanation = err_str
+        suggestion = "Please verify the source parameters."
+        if "StringDataRightTruncationError" in err_str or "value too long for type" in err_str:
+            explanation = "PostgreSQL column length constraint exceeded (e.g. legacy VARCHAR(10) on ATS type or Enum). The database requires expanded column lengths."
+            suggestion = "Please run 'alembic upgrade head' or pull latest git code on Azure so column lengths are expanded to VARCHAR(64)."
+        elif "unique constraint" in err_str.lower() or "duplicate key" in err_str.lower():
+            category = "DUPLICATE"
+            explanation = f"A source with URL '{source_in.url}' already exists in your workspace."
+            suggestion = "Edit the existing source or delete it before adding again."
+
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "message": f"Failed to create or update source: {err_str}",
+                "category": category,
+                "explanation": explanation,
+                "suggestion": suggestion,
+            }
+        )
 
 
 @router.get("/{source_id}", response_model=SourceResponse)

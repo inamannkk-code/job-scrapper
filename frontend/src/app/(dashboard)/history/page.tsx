@@ -16,6 +16,8 @@ import {
 import { api } from "@/lib/api";
 import { ScrapeRun } from "@/types";
 import { formatDate } from "@/lib/utils";
+import { diagnoseError } from "@/lib/diagnostics";
+import { ErrorDiagnosticsCard } from "@/components/shared/error-diagnostics";
 
 export default function HistoryPage() {
   const [runs, setRuns] = useState<ScrapeRun[]>([]);
@@ -142,18 +144,22 @@ export default function HistoryPage() {
         </Table>
       </Card>
 
-      {/* Error Log Viewer Modal */}
+      {/* Error Log Viewer Modal with Smart Diagnostics */}
       {selectedErrorLog && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <Card className="max-w-2xl w-full max-h-[80vh] flex flex-col bg-white dark:bg-slate-900 shadow-2xl">
-            <CardHeader className="flex flex-row items-center justify-between pb-3 border-b">
-              <CardTitle className="text-sm font-bold text-red-600">Execution Error Log</CardTitle>
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <Card className="max-w-2xl w-full max-h-[85vh] flex flex-col bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
+            <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <CardTitle className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                Execution Failure Diagnostic Report
+              </CardTitle>
               <Button size="sm" variant="ghost" onClick={() => setSelectedErrorLog(null)}>
                 Close
               </Button>
             </CardHeader>
-            <CardContent className="p-4 overflow-y-auto flex-1 font-mono text-xs bg-slate-950 text-red-400 rounded-b-xl whitespace-pre-wrap">
-              {selectedErrorLog}
+            <CardContent className="p-4 overflow-y-auto flex-1 space-y-4">
+              <ErrorDiagnosticsCard
+                diagnostic={diagnoseError(selectedErrorLog)}
+              />
             </CardContent>
           </Card>
         </div>

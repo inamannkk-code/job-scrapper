@@ -1,11 +1,14 @@
 import asyncio
 import json
+import logging
 import random
 import re
 from typing import Any, Dict, List, Optional, Set
 from urllib.parse import urljoin, urlparse
 import httpx
 from bs4 import BeautifulSoup
+
+logger = logging.getLogger(__name__)
 from app.scrapers.base import (
     BaseScraper,
     DEFAULT_USER_AGENT,

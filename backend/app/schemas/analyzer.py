@@ -29,3 +29,5 @@ class AnalyzeUrlResponse(BaseModel):
     sample_jobs: List[SampleExtractedJob] = []
     confidence_score: float
     metadata: Dict[str, Any] = {}
+    warning_reason: Optional[str] = None
+    diagnostic_details: Optional[Dict[str, Any]] = None

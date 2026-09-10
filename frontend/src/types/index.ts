@@ -185,6 +185,17 @@ export interface PaginatedResponse<T> {
   total_pages: number;
 }
 
+export interface DiagnosticDetails {
+  is_blocked?: boolean;
+  block_type?: "CLOUDFLARE_TURNSTILE" | "TIMEOUT" | "CAPTCHA" | "HTTP_ERROR" | "EMPTY_CATALOG" | "DATABASE" | "NETWORK";
+  status_code?: number;
+  domain?: string;
+  reason?: string;
+  explanation?: string;
+  suggestion?: string;
+  url?: string;
+}
+
 export interface AnalyzeResponse {
   url: string;
   scraper_type: ScraperType;
@@ -204,6 +215,8 @@ export interface AnalyzeResponse {
   }>;
   confidence_score: number;
   metadata: Record<string, any>;
+  warning_reason?: string;
+  diagnostic_details?: DiagnosticDetails;
 }
 
 export interface LiveProgress {
