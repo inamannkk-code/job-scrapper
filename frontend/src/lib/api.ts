@@ -22,16 +22,14 @@ export function getApiBaseUrl(): string {
       return "/api/backend";
     }
 
-    // If NEXT_PUBLIC_API_URL is set and not pointing to localhost, use it directly (cross-origin mode)
-    if (envUrl && !envUrl.includes("localhost") && !envUrl.includes("127.0.0.1")) {
-      return envUrl.replace(/\/+$/, "");
-    }
     // If user is accessing from localhost/127.0.0.1 (local dev)
     if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
       return (envUrl || "http://localhost:8010/api/v1").replace(/\/+$/, "");
     }
-    // Deployed to remote (Azure App Service, Azure Container Apps, Custom Domain, etc.):
-    // Use relative Next.js rewrite path to eliminate CORS, mixed content, and localhost lookup errors!
+
+    // Deployed to remote (Azure VM, Docker, Custom Domain, etc.):
+    // Route through relative Next.js rewrite path /api/backend.
+    // This completely eliminates CORS, blocked backend ports on cloud firewalls, and mixed-content errors!
     return "/api/backend";
   }
 
