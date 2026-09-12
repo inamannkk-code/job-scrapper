@@ -47,7 +47,8 @@ class DarwinboxScraper(BaseScraper):
                                 exp = item.get("experience") or ""
                                 apply_link = f"{base_host}/ms/candidatev2/main/careers/jobDetails?job_id={job_id}" if job_id else url
 
-                                norm_loc, country, state, city = normalize_location(loc)
+                                country, state, city = normalize_location(loc)
+                                norm_loc = loc
 
                                 jobs.append(
                                     ExtractedJob(

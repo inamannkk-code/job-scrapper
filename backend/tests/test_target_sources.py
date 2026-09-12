@@ -65,7 +65,7 @@ def test_target_sources_strategy_routing():
 
     for g_url in generic_urls:
         detected_ats = SourceDetector.detect_ats_from_url(g_url)
-        assert detected_ats in (ATSType.UNKNOWN, ATSType.GENERIC)
+        assert detected_ats in (ATSType.UNKNOWN, ATSType.GENERIC, ATSType.HASH_SPA)
         scraper = SourceDetector.get_scraper_for_type(detected_ats)
         assert scraper is not None
 

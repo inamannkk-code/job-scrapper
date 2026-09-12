@@ -52,7 +52,8 @@ class BambooHRScraper(BaseScraper):
                         is_remote = bool(item.get("isRemote") or item.get("locationType") == "remote")
                         apply_url = f"https://{subdomain}.bamboohr.com/careers/{job_id}"
 
-                        norm_loc, country_c, state_c, city_c = normalize_location(loc_str)
+                        country_c, state_c, city_c = normalize_location(loc_str)
+                        norm_loc = loc_str
 
                         jobs.append(
                             ExtractedJob(

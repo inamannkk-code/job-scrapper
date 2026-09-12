@@ -67,8 +67,22 @@ class GenericHeuristicScraper(BaseScraper):
                 resp = await client.get(url)
                 if resp.status_code == 200:
                     html_content = resp.text
+                elif resp.status_code in (403, 503):
+                    try:
+                        from curl_cffi import requests as cffi_requests
+                        c_resp = cffi_requests.get(url, impersonate="chrome124", timeout=15)
+                        if c_resp.status_code == 200:
+                            html_content = c_resp.text
+                    except Exception:
+                        pass
         except Exception:
-            pass
+            try:
+                from curl_cffi import requests as cffi_requests
+                c_resp = cffi_requests.get(url, impersonate="chrome124", timeout=15)
+                if c_resp.status_code == 200:
+                    html_content = c_resp.text
+            except Exception:
+                pass
 
         soup = BeautifulSoup(html_content, "html.parser") if html_content else None
 
@@ -153,11 +167,28 @@ class GenericHeuristicScraper(BaseScraper):
                 else:
                     try:
                         resp = await client.get(curr_url)
-                        if resp.status_code != 200:
-                            continue
-                        html = resp.text
+                        if resp.status_code == 200:
+                            html = resp.text
+                        else:
+                            try:
+                                from curl_cffi import requests as cffi_requests
+                                c_resp = cffi_requests.get(curr_url, impersonate="chrome124", timeout=15)
+                                if c_resp.status_code == 200:
+                                    html = c_resp.text
+                                else:
+                                    continue
+                            except Exception:
+                                continue
                     except Exception:
-                        continue
+                        try:
+                            from curl_cffi import requests as cffi_requests
+                            c_resp = cffi_requests.get(curr_url, impersonate="chrome124", timeout=15)
+                            if c_resp.status_code == 200:
+                                html = c_resp.text
+                            else:
+                                continue
+                        except Exception:
+                            continue
 
                 soup = BeautifulSoup(html, "html.parser")
                 page_urls, page_cards = self._extract_links_and_cards_from_soup(soup, curr_url, base_domain)
@@ -181,12 +212,48 @@ class GenericHeuristicScraper(BaseScraper):
                             if urlparse(full_href).netloc == parsed_start.netloc:
                                 to_visit.append(full_href)
 
+                # If very few jobs found on start page, also check for category portals (e.g. /job-category/...)
+                if len(discovered_urls) < 3:
+                    for a in soup.find_all("a", href=True):
+                        href = a["href"].strip()
+                        if not href or href == "#" or href.startswith("javascript:"):
+                            continue
+                        full_href = urljoin(curr_url, href)
+                        if full_href not in visited_pages and full_href not in to_visit:
+                            if any(c in full_href.lower() for c in ["/job-category/", "/jobs-category/", "/category/"]):
+                                if urlparse(full_href).netloc == parsed_start.netloc:
+                                    to_visit.append(full_href)
+
         return (discovered_urls[:job_limit] if job_limit else discovered_urls), cards_map
 
     def _extract_links_and_cards_from_soup(self, soup: BeautifulSoup, page_url: str, base_domain: str) -> tuple[List[str], Dict[str, Dict[str, Any]]]:
         """Extracts unique job detail URLs and card metadata from soup."""
         urls: List[str] = []
         cards_map: Dict[str, Dict[str, Any]] = {}
+
+        # Check for Schema.org ItemList (e.g. AccountingCareers, Job portals)
+        for s in soup.find_all("script", type="application/ld+json"):
+            if not s.string or "ItemList" not in s.string:
+                continue
+            try:
+                data = json.loads(s.string)
+                items = [data] if isinstance(data, dict) else (data if isinstance(data, list) else [])
+                for item in items:
+                    if isinstance(item, dict) and item.get("@type") == "ItemList":
+                        for list_el in item.get("itemListElement", []):
+                            if isinstance(list_el, dict):
+                                el_url = list_el.get("url")
+                                el_name = list_el.get("name")
+                                if el_url:
+                                    full_el_url = urljoin(page_url, el_url)
+                                    if full_el_url not in urls:
+                                        urls.append(full_el_url)
+                                        cards_map[full_el_url] = {
+                                            "raw_title": el_name,
+                                            "card_lines": [el_name] if el_name else []
+                                        }
+            except Exception:
+                pass
 
         for a in soup.find_all("a", href=True):
             href = a["href"].strip()
@@ -269,8 +336,30 @@ class GenericHeuristicScraper(BaseScraper):
                 if resp.status_code == 200:
                     raw_html = resp.text
                     soup = BeautifulSoup(raw_html, "html.parser")
+                else:
+                    try:
+                        from curl_cffi import requests as cffi_requests
+                        c_resp = cffi_requests.get(detail_url, impersonate="chrome124", timeout=15)
+                        if c_resp.status_code == 200:
+                            raw_html = c_resp.text
+                            soup = BeautifulSoup(raw_html, "html.parser")
+                    except Exception:
+                        pass
             except Exception:
-                pass
+                try:
+                    from curl_cffi import requests as cffi_requests
+                    c_resp = cffi_requests.get(detail_url, impersonate="chrome124", timeout=15)
+                    if c_resp.status_code == 200:
+                        raw_html = c_resp.text
+                        soup = BeautifulSoup(raw_html, "html.parser")
+                except Exception:
+                    pass
+
+            if soup:
+                # 0. Check for Schema.org / JSON-LD / RSC JobPosting first
+                json_ld_jobs = self._extract_json_ld(soup, detail_url, default_company)
+                if json_ld_jobs and len(json_ld_jobs[0].description_markdown or "") > 80:
+                    return json_ld_jobs[0]
 
             # 1. Job Title
             title = ""
@@ -301,12 +390,19 @@ class GenericHeuristicScraper(BaseScraper):
                             company = cleaned
                             break
 
-            # Fallback to card lines if company is still default
-            if company == default_company and card_info.get("card_lines"):
-                for line in card_info["card_lines"]:
-                    if len(line) > 3 and line != title and not any(skip in line.lower() for skip in ["updated", "applicants", "view job", "full time", "less than", "year", "month"]):
-                        company = line
-                        break
+            # Fallback to card lines or WP meta if company is still default
+            if company == default_company:
+                if soup:
+                    for cf in soup.find_all(class_=re.compile(r"custom_fields_display|company[-_]name|job[-_]company", re.I)):
+                        cf_txt = cf.get_text(strip=True)
+                        if cf_txt and len(cf_txt) < 60 and not any(k in cf_txt.lower() for k in ["remote", "contract", "full time", "part time", "2024", "2025", "2026", "permanent"]):
+                            company = cf_txt
+                            break
+                if company == default_company and card_info.get("card_lines"):
+                    for line in card_info["card_lines"]:
+                        if len(line) > 3 and line != title and not any(skip in line.lower() for skip in ["updated", "applicants", "view job", "full time", "less than", "year", "month"]):
+                            company = line
+                            break
 
             # 3. Location Detection
             location = "Remote"
@@ -317,6 +413,12 @@ class GenericHeuristicScraper(BaseScraper):
                         cleaned = re.sub(r"^location\s*[:\-]?\s*", "", txt, flags=re.I).strip()
                         if cleaned and len(cleaned) < 70:
                             location = cleaned
+                            break
+                if location == "Remote":
+                    for cf in soup.find_all(class_=re.compile(r"custom_fields_display|job[-_]location", re.I)):
+                        cf_txt = cf.get_text(strip=True)
+                        if any(k in cf_txt.lower() for k in ["worldwide", "united states", "canada", "onsite", "hybrid", "remote"]):
+                            location = cf_txt
                             break
 
             # 4. Salary Extraction
@@ -345,8 +447,67 @@ class GenericHeuristicScraper(BaseScraper):
             # 6. Description Markdown
             desc_md = ""
             if soup:
-                desc_el = soup.find(class_=re.compile(r"job[-_]description|description|entry[-_]content|job[-_]overview|job[-_]details|zsg[-_]job", re.I)) or soup.find("article") or soup.find("main")
+                desc_el = None
+                candidates = [
+                    soup.find("article"),
+                    soup.find(class_=re.compile(r"job[-_]description|entry[-_]content|post[-_]content|job[-_]details|job[-_]overview|zsg[-_]job", re.I)),
+                    soup.find("main")
+                ]
+                for c in candidates:
+                    if c and len(c.get_text(strip=True)) > 80:
+                        desc_el = c
+                        break
+                
+                if not desc_el:
+                    cand = soup.find(class_=re.compile(r"description", re.I))
+                    if cand and not any(b in " ".join(cand.get("class", [])).lower() for b in ["site-description", "header-description"]):
+                        desc_el = cand
+
                 desc_md = clean_html_to_markdown(str(desc_el)) if desc_el else clean_html_to_markdown(raw_html)
+
+            # If description is short or missing, check if Next.js RSC payload is available
+            if len(desc_md) < 150:
+                rsc_text = raw_html
+                if "self.__next_f" in raw_html or "accountingcareers.ca" in detail_url:
+                    try:
+                        rsc_resp = await client.get(detail_url, headers={"RSC": "1"})
+                        if rsc_resp.status_code == 200:
+                            rsc_text = rsc_resp.text
+                    except Exception:
+                        pass
+                
+                # Check for RSC description paragraphs
+                desc_chunks = []
+                for line in rsc_text.split("\n"):
+                    if re.match(r'^\w+:[Tt][0-9a-f]+,<p>', line):
+                        html_part = re.sub(r'^\w+:[Tt][0-9a-f]+,', '', line)
+                        desc_chunks.append(html_part)
+                    elif "<p><strong>About" in line or "<p>You'll own" in line or "<p>Responsibilities:" in line:
+                        desc_chunks.append(line)
+
+                if desc_chunks:
+                    rsc_desc_md = clean_html_to_markdown("\n".join(desc_chunks))
+                    if len(rsc_desc_md) > len(desc_md):
+                        desc_md = rsc_desc_md
+                
+                # Also check title and company if still default or slug
+                m_title = re.search(r'\"children\":\"(.*?)\s+at\s+(.*?)\"', rsc_text)
+                if m_title:
+                    title = m_title.group(1).strip()
+                    company = m_title.group(2).strip()
+
+                m_loc = re.search(r'Location[:\s]*([A-Za-z\s,]+)', rsc_text, re.I) or re.search(r'\"Location\":\s*\"(.*?)\"', rsc_text) or re.search(r'join our ([A-Za-z\s]+) team', rsc_text, re.I)
+                if m_loc and location == "Remote":
+                    cand_loc = m_loc.group(1).strip().strip(",")
+                    if len(cand_loc) < 60 and not any(k in cand_loc.lower() for k in ["hiring", "apply", "contract"]):
+                        location = cand_loc
+                
+                sal_match = re.search(r'(?:Pay|Salary|Compensation)[:\s]*([^\n<"\'\]]+)', rsc_text, re.I) or re.search(r'((?:CA\$|\$)\s*\d{2,3}(?:,\d{3})+(?:\s*-\s*(?:CA\$|\$)?\s*\d{2,3}(?:,\d{3})+)?(?:\s*(?:CAD|USD))?)', rsc_text)
+                if sal_match and not salary_raw:
+                    cand_sal = sal_match.group(1).strip()
+                    if any(k in cand_sal for k in ["$", "€", "£", "₹", "CAD", "USD"]):
+                        salary_raw = cand_sal
+                        sal_min, sal_max, sal_curr, _ = normalize_salary(salary_raw)
 
             country, state, city = normalize_location(location)
 
@@ -372,88 +533,115 @@ class GenericHeuristicScraper(BaseScraper):
 
     def _extract_json_ld(self, soup: BeautifulSoup, url: str, default_company: str) -> List[ExtractedJob]:
         results = []
+        raw_items = []
+
+        # 1. Standard application/ld+json
         scripts = soup.find_all("script", type="application/ld+json")
-        
         for script in scripts:
             if not script.string:
                 continue
             try:
                 data = json.loads(script.string)
+                if isinstance(data, dict):
+                    raw_items.append(data)
+                elif isinstance(data, list):
+                    raw_items.extend(data)
             except Exception:
                 continue
 
-            items = [data] if isinstance(data, dict) else (data if isinstance(data, list) else [])
-            for item in items:
-                if not isinstance(item, dict):
+        # 2. Next.js App Router RSC chunks and inline script payloads
+        for script in soup.find_all("script"):
+            raw_text = script.string or script.text or ""
+            if not raw_text or "JobPosting" not in raw_text:
+                continue
+            if "self.__next_f" in raw_text:
+                for match in re.finditer(r'self\.__next_f\.push\(\[\d+,\s*"(.*?)"\]\)', raw_text, re.DOTALL):
+                    try:
+                        decoded_str = json.loads(f'"{match.group(1)}"')
+                        data = json.loads(decoded_str)
+                        if isinstance(data, dict):
+                            raw_items.append(data)
+                        elif isinstance(data, list):
+                            raw_items.extend(data)
+                    except Exception:
+                        pass
+
+        items = []
+        for d in raw_items:
+            if isinstance(d, dict):
+                if "@graph" in d and isinstance(d["@graph"], list):
+                    items.extend([x for x in d["@graph"] if isinstance(x, dict)])
+                else:
+                    items.append(d)
+
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            
+            item_type = item.get("@type", "")
+            if item_type == "JobPosting" or (isinstance(item_type, list) and "JobPosting" in item_type):
+                title = item.get("title") or item.get("name", "")
+                if not title:
                     continue
                 
-                if "@graph" in item and isinstance(item["@graph"], list):
-                    items.extend(item["@graph"])
-                    continue
-
-                item_type = item.get("@type", "")
-                if item_type == "JobPosting" or (isinstance(item_type, list) and "JobPosting" in item_type):
-                    title = item.get("title") or item.get("name", "")
-                    if not title:
-                        continue
-                    
-                    hiring_org = item.get("hiringOrganization", {})
-                    company = hiring_org.get("name", default_company) if isinstance(hiring_org, dict) else default_company
-                    
-                    loc_val = ""
-                    job_loc = item.get("jobLocation", {})
-                    if isinstance(job_loc, dict):
-                        addr = job_loc.get("address", {})
+                hiring_org = item.get("hiringOrganization", {})
+                company = hiring_org.get("name", default_company) if isinstance(hiring_org, dict) else default_company
+                
+                loc_val = ""
+                job_loc = item.get("jobLocation", {})
+                if isinstance(job_loc, dict):
+                    addr = job_loc.get("address", {})
+                    if isinstance(addr, dict):
+                        loc_parts = [addr.get("addressLocality"), addr.get("addressRegion"), addr.get("addressCountry")]
+                        loc_val = ", ".join([str(p) for p in loc_parts if p])
+                    elif isinstance(addr, str):
+                        loc_val = addr
+                elif isinstance(job_loc, list) and job_loc:
+                    first_loc = job_loc[0]
+                    if isinstance(first_loc, dict):
+                        addr = first_loc.get("address", {})
                         if isinstance(addr, dict):
                             loc_parts = [addr.get("addressLocality"), addr.get("addressRegion"), addr.get("addressCountry")]
                             loc_val = ", ".join([str(p) for p in loc_parts if p])
-                        elif isinstance(addr, str):
-                            loc_val = addr
-                    elif isinstance(job_loc, list) and job_loc:
-                        first_loc = job_loc[0]
-                        if isinstance(first_loc, dict):
-                            addr = first_loc.get("address", {})
-                            if isinstance(addr, dict):
-                                loc_parts = [addr.get("addressLocality"), addr.get("addressRegion"), addr.get("addressCountry")]
-                                loc_val = ", ".join([str(p) for p in loc_parts if p])
 
-                    base_sal = item.get("baseSalary", {})
-                    min_sal = None
-                    max_sal = None
-                    sal_curr = "USD"
-                    sal_raw = None
-                    if isinstance(base_sal, dict):
-                        sal_curr = base_sal.get("currency", "USD")
-                        val = base_sal.get("value", {})
-                        if isinstance(val, dict):
-                            min_sal = val.get("minValue") or val.get("value")
-                            max_sal = val.get("maxValue") or val.get("value")
-                            sal_raw = f"{min_sal} - {max_sal} {sal_curr}" if min_sal and max_sal else str(val)
+                base_sal = item.get("baseSalary", {})
+                min_sal = None
+                max_sal = None
+                sal_curr = "USD"
+                sal_raw = None
+                if isinstance(base_sal, dict):
+                    sal_curr = base_sal.get("currency", "USD")
+                    val = base_sal.get("value", {})
+                    if isinstance(val, dict):
+                        min_sal = val.get("minValue") or val.get("value")
+                        max_sal = val.get("maxValue") or val.get("value")
+                        sal_raw = f"{min_sal} - {max_sal} {sal_curr}" if min_sal and max_sal else str(val)
 
-                    desc_html = item.get("description", "")
-                    desc_md = clean_html_to_markdown(desc_html)
-                    apply_url = item.get("url") or item.get("directApplyUrl") or url
-                    country, state, city = normalize_location(loc_val)
+                desc_html = item.get("description", "")
+                desc_md = clean_html_to_markdown(desc_html)
+                raw_apply = item.get("url") or item.get("directApplyUrl") or url
+                apply_url = urljoin(url, str(raw_apply)) if raw_apply else url
+                country, state, city = normalize_location(loc_val)
 
-                    results.append(ExtractedJob(
-                        title=str(title).strip(),
-                        company=str(company).strip(),
-                        location=loc_val or "Remote",
-                        country=country,
-                        state=state,
-                        city=city,
-                        remote_type=normalize_remote_type(f"{item.get('jobLocationType', '')} {loc_val}"),
-                        employment_type=item.get("employmentType"),
-                        salary_min=float(min_sal) if min_sal else None,
-                        salary_max=float(max_sal) if max_sal else None,
-                        salary_currency=sal_curr,
-                        salary_raw=sal_raw,
-                        description_markdown=desc_md,
-                        apply_url=apply_url,
-                        external_job_id=str(item.get("identifier", {}).get("value", "") if isinstance(item.get("identifier"), dict) else item.get("identifier", "")),
-                        confidence_score=0.95,
-                        extracted_metadata={"strategy": "json_ld_schema_org"}
-                    ))
+                results.append(ExtractedJob(
+                    title=str(title).strip(),
+                    company=str(company).strip(),
+                    location=loc_val or "Remote",
+                    country=country,
+                    state=state,
+                    city=city,
+                    remote_type=normalize_remote_type(f"{item.get('jobLocationType', '')} {loc_val}"),
+                    employment_type=item.get("employmentType"),
+                    salary_min=float(min_sal) if min_sal else None,
+                    salary_max=float(max_sal) if max_sal else None,
+                    salary_currency=sal_curr,
+                    salary_raw=sal_raw,
+                    description_markdown=desc_md,
+                    apply_url=apply_url,
+                    external_job_id=str(item.get("identifier", {}).get("value", "") if isinstance(item.get("identifier"), dict) else item.get("identifier", "")),
+                    confidence_score=0.95,
+                    extracted_metadata={"strategy": "json_ld_schema_org"}
+                ))
 
         return results
 

@@ -131,6 +131,8 @@ class SourceDetector:
             return ATSType.JOBLEADS
         elif "financejobs.net" in url_lower:
             return ATSType.FINANCEJOBS
+        elif "kassen.ca" in url_lower or "#" in url_lower:
+            return ATSType.HASH_SPA
         return ATSType.UNKNOWN
 
     @classmethod

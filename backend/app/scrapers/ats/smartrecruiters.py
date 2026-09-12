@@ -55,7 +55,8 @@ class SmartRecruitersScraper(BaseScraper):
                     is_remote = loc_info.get("remote", False)
                     apply_url = f"https://jobs.smartrecruiters.com/{company_slug}/{job_id}"
 
-                    norm_loc, country_c, state_c, city_c = normalize_location(loc_str)
+                    country_c, state_c, city_c = normalize_location(loc_str)
+                    norm_loc = loc_str
 
                     jobs.append(
                         ExtractedJob(

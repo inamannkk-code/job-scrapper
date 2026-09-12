@@ -1,3 +1,4 @@
+import asyncio
 import re
 from typing import Any, List, Optional
 from urllib.parse import urlparse
@@ -81,7 +82,8 @@ class UltiProScraper(BaseScraper):
                     desc_html = item.get("Description") or item.get("BriefDescription") or ""
                     desc_md = clean_html_to_markdown(desc_html) if desc_html else f"### {title}\n\nApply via UKG UltiPro portal."
 
-                    norm_loc, country_c, state_c, city_c = normalize_location(loc_str)
+                    country_c, state_c, city_c = normalize_location(loc_str)
+                    norm_loc = loc_str
 
                     jobs.append(
                         ExtractedJob(
@@ -101,7 +103,41 @@ class UltiProScraper(BaseScraper):
                             extracted_metadata={"ats": "ultipro", "board_id": board_id, "posted_date": posted_date},
                         )
                     )
-        except Exception:
+
+                # Fetch full markdown descriptions for target jobs
+                target_jobs = jobs[:job_limit] if job_limit and job_limit > 0 else jobs[:25]
+                sem = asyncio.Semaphore(5)
+
+                async def fetch_desc(j: ExtractedJob):
+                    if not j.apply_url:
+                        return
+                    async with sem:
+                        try:
+                            d_resp = await client.get(j.apply_url, timeout=12.0)
+                            if d_resp.status_code == 200:
+                                import json
+                                m = re.search(r'CandidateOpportunityDetail\((\{.*?\})\);', d_resp.text, re.DOTALL)
+                                if m:
+                                    det = json.loads(m.group(1))
+                                    raw_d = det.get("Description") or ""
+                                    if raw_d:
+                                        j.description_markdown = clean_html_to_markdown(raw_d)
+                                    sal_min = det.get("CompensationAnnualMinimum")
+                                    sal_max = det.get("CompensationAnnualMaximum")
+                                    sal_curr = det.get("CompensationCurrencyCode") or "USD"
+                                    if sal_min or sal_max:
+                                        j.salary_min = float(sal_min) if sal_min is not None else None
+                                        j.salary_max = float(sal_max) if sal_max is not None else None
+                                        j.salary_currency = sal_curr
+                                        j.salary_raw = f"{sal_min} - {sal_max} {sal_curr}"
+                        except Exception:
+                            pass
+
+                await asyncio.gather(*[fetch_desc(j) for j in target_jobs], return_exceptions=True)
+
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).warning(f"UltiPro scraping error for {url}: {e}")
             return []
 
         if job_limit and job_limit > 0:

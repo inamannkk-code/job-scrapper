@@ -56,7 +56,8 @@ class WorkableScraper(BaseScraper):
                     is_telecommuting = item.get("telecommuting", False)
                     apply_url = f"https://apply.workable.com/{company_slug}/j/{shortcode}/"
 
-                    norm_loc, country_c, state_c, city_c = normalize_location(loc_str)
+                    country_c, state_c, city_c = normalize_location(loc_str)
+                    norm_loc = loc_str
 
                     jobs.append(
                         ExtractedJob(
