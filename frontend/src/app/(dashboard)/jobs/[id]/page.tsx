@@ -118,7 +118,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
             {job.status === "FAVORITE" ? "Favorited" : "Favorite"}
           </Button>
 
-          <a href={job.apply_url} target="_blank" rel="noreferrer">
+          <a href={job.apply_url?.startsWith("http") ? job.apply_url : `https://${job.apply_url}`} target="_blank" rel="noreferrer">
             <Button size="sm" className="gap-2 text-xs bg-blue-600 hover:bg-blue-700 text-white">
               Apply on Company Site <ExternalLink className="h-3.5 w-3.5" />
             </Button>

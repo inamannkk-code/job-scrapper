@@ -246,7 +246,7 @@ export function JobTable({
                     {/* Apply Link with stopPropagation */}
                     <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
                       <a
-                        href={job.apply_url}
+                        href={job.apply_url?.startsWith("http") ? job.apply_url : `https://${job.apply_url}`}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap"

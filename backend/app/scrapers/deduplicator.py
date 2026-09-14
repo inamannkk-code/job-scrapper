@@ -2,6 +2,7 @@ import datetime
 import hashlib
 import re
 from typing import Optional, Tuple
+from urllib.parse import urljoin
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.category import Category
@@ -83,8 +84,16 @@ async def upsert_canonical_job(
 
     existing_job: Optional[Job] = None
 
+    raw_apply = extracted.apply_url.strip() if extracted.apply_url else ""
+    if raw_apply and not (raw_apply.startswith("http://") or raw_apply.startswith("https://")):
+        canonical_apply_url = urljoin(source_url or "", raw_apply)
+    elif not raw_apply and source_url:
+        canonical_apply_url = source_url
+    else:
+        canonical_apply_url = raw_apply
+
     # Layer 1: Check by direct source URL or external job ID
-    source_match_conditions = [JobSource.source_url == extracted.apply_url]
+    source_match_conditions = [JobSource.source_url == canonical_apply_url]
     if extracted.external_job_id and extracted.external_job_id.strip():
         source_match_conditions.append(JobSource.external_job_id == extracted.external_job_id.strip())
 
@@ -149,7 +158,7 @@ async def upsert_canonical_job(
                 job_id=existing_job.id,
                 source_id=source_id,
                 external_job_id=extracted.external_job_id,
-                source_url=extracted.apply_url,
+                source_url=canonical_apply_url,
                 extracted_metadata=extracted.extracted_metadata,
                 detected_at=now,
             )
@@ -206,7 +215,7 @@ async def upsert_canonical_job(
         salary_currency=sal_curr,
         salary_raw=sal_raw,
         description_markdown=extracted.description_markdown,
-        apply_url=extracted.apply_url,
+        apply_url=canonical_apply_url,
         status=JobStatus.INBOX,
         is_ai_enriched=is_ai,
         confidence_score=extracted.confidence_score,

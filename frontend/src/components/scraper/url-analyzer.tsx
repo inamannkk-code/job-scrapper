@@ -676,7 +676,7 @@ export function URLAnalyzer() {
                             </TableCell>
                             <TableCell className="text-right">
                               <a
-                                href={job.apply_url}
+                                href={job.apply_url?.startsWith("http") ? job.apply_url : `https://${job.apply_url}`}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 font-medium"

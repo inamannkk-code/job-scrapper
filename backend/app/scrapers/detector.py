@@ -200,8 +200,47 @@ class SourceDetector:
                     if title_el:
                         page_title = title_el.get_text(strip=True)
 
-                    # Check for Cloudflare Turnstile / Bot Protection
-                    if html and ("Just a moment..." in html or "Performing security verification" in html or "challenges.cloudflare.com" in html):
+                    # If blocked or forbidden, attempt TLS bypass via curl_cffi Chrome impersonation
+                    if resp.status_code in [403, 503] or not html:
+                        try:
+                            from curl_cffi import requests as cffi_requests
+                            c_resp = cffi_requests.get(safe_url, impersonate="chrome124", timeout=10)
+                            if c_resp.status_code == 200:
+                                html = c_resp.text
+                                soup = BeautifulSoup(html, "html.parser")
+                                title_el = soup.find("title")
+                                if title_el:
+                                    page_title = title_el.get_text(strip=True)
+                        except Exception:
+                            pass
+
+                    # Determine if target is genuinely an active Cloudflare challenge interstitial
+                    title_lower = page_title.lower() if page_title else ""
+                    is_cf_challenge = False
+                    if resp.status_code in [403, 503] or any(t in title_lower for t in ["just a moment...", "attention required!"]):
+                        if html and any(marker in html for marker in ["challenges.cloudflare.com", "ray-id", "cf-challenge", "cf-turnstile", "Performing security verification", "Verify you are human"]):
+                            is_cf_challenge = True
+
+                    # If initial request was challenged, attempt curl_cffi bypass if not already tried
+                    if is_cf_challenge:
+                        try:
+                            from curl_cffi import requests as cffi_requests
+                            c_resp = cffi_requests.get(safe_url, impersonate="chrome124", timeout=12)
+                            if c_resp.status_code == 200:
+                                c_soup = BeautifulSoup(c_resp.text, "html.parser")
+                                c_title = c_soup.find("title")
+                                c_title_txt = c_title.get_text(strip=True) if c_title else ""
+                                if not any(t in c_title_txt.lower() for t in ["just a moment...", "attention required"]):
+                                    html = c_resp.text
+                                    soup = c_soup
+                                    if c_title:
+                                        page_title = c_title_txt
+                                    is_cf_challenge = False
+                        except Exception:
+                            pass
+
+                    # Confirmed active Cloudflare Turnstile / Managed Challenge block
+                    if is_cf_challenge:
                         detected_strategy = "Cloudflare Protected (Managed Challenge)"
                         ats_type = ATSType.GENERIC
                         domain_name = urlparse(safe_url).netloc.replace("www.", "")
@@ -328,6 +367,9 @@ class SourceDetector:
 
         if extracted_jobs:
             confidence = 0.98 if scraper_type == ScraperType.ATS else (0.92 if "JSON-LD" in detected_strategy or "WordPress" in detected_strategy else 0.88)
+            for j in extracted_jobs:
+                if j.apply_url and not (j.apply_url.startswith("http://") or j.apply_url.startswith("https://")):
+                    j.apply_url = urljoin(safe_url, j.apply_url)
         else:
             confidence = 0.50 if is_blocked else (0.90 if scraper_type == ScraperType.ATS else 0.85)
             if not diagnostic_details:

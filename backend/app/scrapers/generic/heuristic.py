@@ -437,12 +437,42 @@ class GenericHeuristicScraper(BaseScraper):
             # 5. Direct Apply URL Detection
             apply_url = detail_url
             if soup:
+                ats_domains = [
+                    "greenhouse.io", "lever.co", "myworkdayjobs.com", "ashbyhq.com",
+                    "smartrecruiters.com", "workable.com", "bamboohr.com", "paycomonline.net",
+                    "ultipro.com", "icims.com", "taleo.net", "jobvite.com", "recruitee.com"
+                ]
+                PAYWALL_KEYWORDS = [
+                    "/subscribe", "/membership", "/pricing", "/checkout", "/cart",
+                    "/billing", "/upgrade", "/plans", "/login", "/signin", "/register",
+                    "/signup", "/account", "/auth"
+                ]
+
+                # 5a. Prioritize direct outbound links to ATS platforms
                 for a in soup.find_all("a", href=True):
-                    a_txt = a.get_text(strip=True).lower()
                     a_href = a["href"].strip()
-                    if (any(k in a_txt for k in ["apply", "submit application", "apply on company site", "apply now"]) or "linkedin.com/jobs" in a_href or "indeed.com" in a_href) and a_href != "#" and not a_href.startswith("javascript:"):
+                    if any(ats in a_href.lower() for ats in ats_domains) and a_href.startswith("http"):
                         apply_url = a_href
                         break
+
+                # 5b. Search for "Apply" button or job application links
+                if apply_url == detail_url:
+                    for a in soup.find_all("a", href=True):
+                        a_txt = a.get_text(strip=True).lower()
+                        a_href = a["href"].strip()
+                        if not a_href or a_href == "#" or a_href.startswith("javascript:"):
+                            continue
+                        if any(pw in a_href.lower() for pw in PAYWALL_KEYWORDS):
+                            continue
+                        if (any(k in a_txt for k in ["apply on company site", "apply now", "apply here", "submit application", "apply"]) or "linkedin.com/jobs" in a_href or "indeed.com" in a_href):
+                            full_apply = urljoin(detail_url, a_href)
+                            if full_apply.startswith("http://") or full_apply.startswith("https://"):
+                                apply_url = full_apply
+                                break
+
+            # Ensure apply_url is strictly absolute
+            if not apply_url.startswith("http://") and not apply_url.startswith("https://"):
+                apply_url = urljoin(detail_url, apply_url)
 
             # 6. Description Markdown
             desc_md = ""
@@ -620,7 +650,14 @@ class GenericHeuristicScraper(BaseScraper):
                 desc_html = item.get("description", "")
                 desc_md = clean_html_to_markdown(desc_html)
                 raw_apply = item.get("url") or item.get("directApplyUrl") or url
-                apply_url = urljoin(url, str(raw_apply)) if raw_apply else url
+                if raw_apply:
+                    raw_apply_str = str(raw_apply).strip()
+                    if any(pw in raw_apply_str.lower() for pw in ["/subscribe", "/membership", "/pricing", "/login", "/signup", "/checkout"]):
+                        apply_url = url
+                    else:
+                        apply_url = urljoin(url, raw_apply_str)
+                else:
+                    apply_url = url
                 country, state, city = normalize_location(loc_val)
 
                 results.append(ExtractedJob(
@@ -665,7 +702,11 @@ class GenericHeuristicScraper(BaseScraper):
             desc_md = clean_html_to_markdown(str(desc_el)) if desc_el else ""
 
             link_el = p.find("a", href=True)
-            apply_url = urljoin(url, link_el["href"]) if link_el else url
+            raw_href = link_el["href"].strip() if link_el else ""
+            if raw_href and not any(pw in raw_href.lower() for pw in ["/subscribe", "/membership", "/pricing", "/login"]):
+                apply_url = urljoin(url, raw_href)
+            else:
+                apply_url = url
             country, state, city = normalize_location(location)
 
             results.append(ExtractedJob(
@@ -796,12 +837,19 @@ class GenericHeuristicScraper(BaseScraper):
         sal_min, sal_max, sal_curr, _ = normalize_salary(salary_raw)
 
         apply_url = url
+        PAYWALL_KEYWORDS = ["/subscribe", "/membership", "/pricing", "/checkout", "/cart", "/billing", "/login", "/signin", "/register", "/signup"]
         for a in soup.find_all("a", href=True):
             a_txt = a.get_text(strip=True).lower()
             a_href = a["href"].strip()
-            if any(k in a_txt for k in ["apply", "submit application", "apply now"]) and a_href != "#" and not a_href.startswith("javascript:"):
-                apply_url = urljoin(url, a_href)
-                break
+            if not a_href or a_href == "#" or a_href.startswith("javascript:"):
+                continue
+            if any(pw in a_href.lower() for pw in PAYWALL_KEYWORDS):
+                continue
+            if any(k in a_txt for k in ["apply on company site", "apply now", "submit application", "apply"]) and a_href != "#" and not a_href.startswith("javascript:"):
+                cand = urljoin(url, a_href)
+                if cand.startswith("http://") or cand.startswith("https://"):
+                    apply_url = cand
+                    break
 
         desc_md = extract_clean_description(soup)
         if len(desc_md) < 50:
