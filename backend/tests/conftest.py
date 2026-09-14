@@ -8,6 +8,7 @@ import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from app.core.database import Base, get_db
+import app.models  # Ensure all models are registered on Base.metadata
 from app.main import app
 
 # In-memory SQLite async engine for tests
@@ -25,6 +26,10 @@ TestSessionLocal = async_sessionmaker(
     autocommit=False,
     autoflush=False,
 )
+
+# Ensure any background services calling AsyncSessionLocal use the in-memory test DB
+import app.core.database as core_db
+core_db.AsyncSessionLocal = TestSessionLocal
 
 
 @pytest_asyncio.fixture(scope="function")

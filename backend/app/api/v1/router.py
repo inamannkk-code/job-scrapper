@@ -10,6 +10,7 @@ from app.api.v1.endpoints import (
     smart_rules,
     sources,
     workspaces,
+    extension,
 )
 
 api_router = APIRouter()
@@ -24,3 +25,4 @@ api_router.include_router(categories.router, prefix="/categories", tags=["Catego
 api_router.include_router(exports.router, prefix="/exports", tags=["Exporters"])
 api_router.include_router(settings.router, prefix="/settings", tags=["Platform Settings"])
 api_router.include_router(smart_rules.router, prefix="/smart-rules", tags=["Smart Ingestion Rules"])
+api_router.include_router(extension.router, prefix="/extension", tags=["Browser Extension"])

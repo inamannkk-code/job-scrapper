@@ -14,9 +14,12 @@ import {
   Settings,
   PanelLeftClose,
   PanelLeft,
+  Puzzle,
+  Download,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useSidebar } from "@/context/sidebar-context";
+import { api } from "@/lib/api";
 
 const navigation = [
   { name: "Dashboard", href: "/", icon: BarChart3 },
@@ -114,6 +117,40 @@ export function Sidebar() {
           );
         })}
       </div>
+
+      {/* Browser Extension Download Card */}
+      {!isCollapsed ? (
+        <div className="p-3 m-3 bg-gradient-to-br from-indigo-50/90 to-slate-50 dark:from-indigo-950/40 dark:to-slate-800/40 border border-indigo-100 dark:border-indigo-900/40 rounded-xl shadow-xs">
+          <div className="flex items-center gap-2 mb-1.5">
+            <div className="p-1 rounded-md bg-indigo-600 text-white shadow-xs">
+              <Puzzle className="h-3.5 w-3.5" />
+            </div>
+            <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Chrome Extension</span>
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2.5 leading-snug">
+            Capture Cloudflare-protected sites directly from your browser.
+          </p>
+          <a
+            href={api.getExtensionDownloadUrl()}
+            download="universal-job-collector-extension.zip"
+            className="flex items-center justify-center gap-1.5 w-full py-1.5 px-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-sm shadow-indigo-500/20 transition-all group"
+          >
+            <Download className="h-3.5 w-3.5 group-hover:translate-y-0.5 transition-transform" />
+            <span>Download ZIP</span>
+          </a>
+        </div>
+      ) : (
+        <div className="p-2 border-t border-slate-200 dark:border-slate-800 flex justify-center">
+          <a
+            href={api.getExtensionDownloadUrl()}
+            download="universal-job-collector-extension.zip"
+            title="Download Chrome Extension ZIP"
+            className="p-2 rounded-lg text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950/50 transition-colors"
+          >
+            <Puzzle className="h-4 w-4" />
+          </a>
+        </div>
+      )}
 
       {/* Bottom Collapsed Toggle Button */}
       {isCollapsed && (

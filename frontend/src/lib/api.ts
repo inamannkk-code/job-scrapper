@@ -270,6 +270,10 @@ export const api = {
   getExportDownloadUrl: (id: number) => `${getApiBaseUrl()}/exports/${id}/download`,
   getDownloadUrl: (id: number) => `${getApiBaseUrl()}/exports/${id}/download`,
 
+  // Browser Extension
+  getExtensionDownloadUrl: () => `${getApiBaseUrl()}/extension/download`,
+  getExtensionStatus: () => fetcher<{ status: string; ai_active: boolean }>("/extension/status"),
+
   // Platform & AI Settings
   getSettings: () => fetcher<any>("/settings"),
   updateSettings: (data: any) =>

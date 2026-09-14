@@ -29,9 +29,9 @@ from app.scrapers.normalizer import (
     parse_workplace_and_location,
 )
 
-# Regex matching singular and plural job permalinks
+# Regex matching singular and plural job permalinks (single and multi-segment)
 GENERIC_JOB_LINK_PATTERN = re.compile(
-    r"/(?:job|jobs|career|careers|position|positions|opening|openings|vacancy|vacancies)/[a-zA-Z0-9\-_]+/?$",
+    r"/(?:job|jobs|career|careers|position|positions|opening|openings|vacancy|vacancies)/[a-zA-Z0-9\-_]+(?:/[a-zA-Z0-9\-_.]+)?/?$",
     re.IGNORECASE
 )
 
@@ -208,7 +208,8 @@ class GenericHeuristicScraper(BaseScraper):
                         continue
                     full_href = urljoin(curr_url, href)
                     if full_href not in visited_pages and full_href not in to_visit:
-                        if re.search(r'/page/\d+|[?&]paged?=\d+', full_href, re.I) or a.find_parent(class_=re.compile(r'pagination|page-numbers', re.I)):
+                        a_text = a.get_text().strip().lower()
+                        if re.search(r'/page[-/]\d+|[?&](?:page|paged|p|offset)=\d+', full_href, re.I) or a.find_parent(class_=re.compile(r'pagination|page-numbers', re.I)) or any(w == a_text or w in a_text for w in ["next", "next >", ">>", "next page"]):
                             if urlparse(full_href).netloc == parsed_start.netloc:
                                 to_visit.append(full_href)
 
@@ -231,7 +232,7 @@ class GenericHeuristicScraper(BaseScraper):
         urls: List[str] = []
         cards_map: Dict[str, Dict[str, Any]] = {}
 
-        # Check for Schema.org ItemList (e.g. AccountingCareers, Job portals)
+        # 1. Check for Schema.org ItemList (e.g. AccountingCareers, Job portals)
         for s in soup.find_all("script", type="application/ld+json"):
             if not s.string or "ItemList" not in s.string:
                 continue
@@ -255,6 +256,29 @@ class GenericHeuristicScraper(BaseScraper):
             except Exception:
                 pass
 
+        # 2. Universal DetailResolver on repeating card structures
+        from app.core.detail_resolver import UniversalDetailResolver
+        for card in soup.find_all(["div", "article", "li"], class_=re.compile(r"job|card|listing|item|vacancy|result", re.I)):
+            resolved_url = UniversalDetailResolver.resolve_from_element(card, page_url)
+            if resolved_url and resolved_url not in urls:
+                path = urlparse(resolved_url).path
+                if path.rstrip("/") not in ["/job", "/jobs", "/career", "/careers", "/openings", "/positions"]:
+                    urls.append(resolved_url)
+                    if resolved_url not in cards_map:
+                        card_lines = [t.strip() for t in card.stripped_strings if t.strip()]
+                        title_el = card.find(["h1", "h2", "h3", "h4", "strong", ".job-title", ".title"])
+                        raw_title = title_el.get_text(strip=True) if title_el else ""
+                        if not raw_title or any(b in raw_title.lower() for b in ["view job", "apply", "apply now", "details"]):
+                            for line in card_lines:
+                                if len(line) > 5 and not any(k in line.lower() for k in ["updated", "applicants", "view job", "full time", "part time", "less than", "year"]):
+                                    raw_title = line
+                                    break
+                        cards_map[resolved_url] = {
+                            "raw_title": raw_title,
+                            "card_lines": card_lines
+                        }
+
+        # 3. Direct anchor links matching permalink patterns
         for a in soup.find_all("a", href=True):
             href = a["href"].strip()
             if not href or href == "#" or href.startswith("javascript:"):

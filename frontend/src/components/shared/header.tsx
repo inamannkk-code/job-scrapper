@@ -1,9 +1,10 @@
 "use client";
 
-import { Search, ShieldCheck, User, PanelLeft } from "lucide-react";
+import { Search, ShieldCheck, User, PanelLeft, Download, Puzzle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { useSidebar } from "@/context/sidebar-context";
+import { api } from "@/lib/api";
 
 export function Header() {
   const { isCollapsed, toggleSidebar } = useSidebar();
@@ -30,8 +31,19 @@ export function Header() {
         </div>
       </div>
 
-      <div className="flex items-center gap-4">
-        <Badge variant="success" className="gap-1.5 py-1 px-2.5">
+      <div className="flex items-center gap-3 sm:gap-4">
+        <a
+          href={api.getExtensionDownloadUrl()}
+          download="universal-job-collector-extension.zip"
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60 border border-indigo-200 dark:border-indigo-800 rounded-lg transition-colors shadow-xs group"
+          title="Download Chrome/Edge Extension to capture Cloudflare-protected sites"
+        >
+          <Puzzle className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400 group-hover:rotate-12 transition-transform" />
+          <span className="hidden sm:inline">Download Extension</span>
+          <Download className="h-3.5 w-3.5 opacity-70" />
+        </a>
+
+        <Badge variant="success" className="gap-1.5 py-1 px-2.5 hidden md:inline-flex">
           <ShieldCheck className="h-3.5 w-3.5" />
           <span>System Healthy</span>
         </Badge>

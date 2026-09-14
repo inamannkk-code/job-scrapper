@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Universal Job Collector</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="header-left">
+        <div class="logo-icon">💼</div>
+        <div>
+          <h1 class="app-title">Job Collector</h1>
+          <div class="status-indicator">
+            <span id="backendStatusDot" class="status-dot offline"></span>
+            <span id="backendStatusText" class="status-label">Checking...</span>
+          </div>
+        </div>
+      </div>
+      <button id="settingsToggleBtn" class="icon-btn" title="Settings">⚙️</button>
+    </header>
+
+    <!-- Main Collector View -->
+    <main id="mainView" class="view active">
+      <!-- Strategy & Detection Pill -->
+      <div class="detection-banner">
+        <div class="badge-row">
+          <span id="strategyBadge" class="badge">Scanning...</span>
+          <span id="pageTypeBadge" class="badge secondary">Analyzing</span>
+        </div>
+        <div class="detected-count-row">
+          <span class="count-label">Detected:</span>
+          <span id="detectedCount" class="count-number">0</span>
+          <span class="count-subtext">jobs on this page</span>
+        </div>
+      </div>
+
+      <!-- Controls Bar -->
+      <div id="selectionControls" class="selection-controls hidden">
+        <label class="select-all-label">
+          <input type="checkbox" id="selectAllCheckbox" checked>
+          <span>Select All</span>
+        </label>
+        <button id="previewBtn" class="link-btn">Inspect JSON</button>
+      </div>
+
+      <!-- Job List (Dry-run preview) -->
+      <div id="jobsList" class="jobs-list">
+        <div class="empty-state">
+          <div class="spinner"></div>
+          <p>Analyzing page structure...</p>
+        </div>
+      </div>
+
+      <!-- AI Fallback Callout (shown if level 3) -->
+      <div id="aiFallbackCard" class="ai-card hidden">
+        <div class="ai-card-title">✨ Level 3: AI Extraction Available</div>
+        <p class="ai-card-desc">No structured cards detected. Send clean page text to your backend AI for structured parsing.</p>
+        <button id="runAiExtractBtn" class="btn secondary-btn full-width">⚡ Extract via Backend AI</button>
+      </div>
+
+      <!-- Action Footer -->
+      <footer class="app-footer">
+        <button id="captureBtn" class="btn primary-btn full-width" disabled>
+          Capture Selected Jobs
+        </button>
+      </footer>
+
+      <!-- Result Toast -->
+      <div id="resultToast" class="toast hidden"></div>
+
+      <!-- Offline Queue Bar -->
+      <div id="queueBar" class="queue-bar hidden">
+        <span>📦 <strong id="queueCount">0</strong> pending jobs</span>
+        <button id="flushQueueBtn" class="btn small-btn">Sync Now</button>
+      </div>
+
+      <!-- Statistics Footnote -->
+      <div class="stats-footnote">
+        <span id="statsSent">0</span> jobs captured to backend
+      </div>
+    </main>
+
+    <!-- Settings View -->
+    <section id="settingsView" class="view">
+      <div class="settings-header">
+        <h2>Connection Settings</h2>
+        <button id="backFromSettingsBtn" class="link-btn">← Back</button>
+      </div>
+
+      <div class="form-group">
+        <label for="backendUrlInput">FastAPI Backend URL</label>
+        <input type="url" id="backendUrlInput" placeholder="http://localhost:8000">
+      </div>
+
+      <div class="form-group">
+        <label for="apiKeyInput">Bearer Token / API Key (Optional)</label>
+        <input type="password" id="apiKeyInput" placeholder="eyJhbGciOiJIUzI1NiIs...">
+        <small class="helper-text">Leave blank if running locally without auth.</small>
+      </div>
+
+      <div class="form-group">
+        <label for="workspaceIdInput">Target Workspace ID</label>
+        <input type="text" id="workspaceIdInput" placeholder="00000000-0000-0000-0000-000000000001">
+      </div>
+
+      <div class="settings-actions">
+        <button id="testConnectionBtn" class="btn secondary-btn">Test Connection</button>
+        <button id="saveSettingsBtn" class="btn primary-btn">Save Settings</button>
+      </div>
+
+      <div id="settingsToast" class="toast hidden"></div>
+    </section>
+
+    <!-- JSON Preview Modal -->
+    <div id="previewModal" class="modal hidden">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3>Dry Run Data Inspection</h3>
+          <button id="closeModalBtn" class="icon-btn">✕</button>
+        </div>
+        <pre id="previewJsonText" class="json-viewer"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

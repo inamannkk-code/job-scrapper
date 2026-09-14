@@ -6,7 +6,7 @@ from typing import Any, Dict, Optional, Tuple
 from cryptography.fernet import Fernet
 from sqlalchemy import select
 from app.core.config import settings
-from app.core.database import AsyncSessionLocal
+import app.core.database as core_db
 from app.models.app_settings import AppSettings
 from app.core.ai_providers.factory import AIProviderFactory
 from app.core.ai_providers.base import BaseAIProvider
@@ -59,11 +59,29 @@ class AIClientService:
 
     @classmethod
     async def get_settings_for_workspace(
-        cls, workspace_id: Optional[str] = None
+        cls, workspace_id: Optional[str] = None, db: Optional[Any] = None
     ) -> AppSettings:
         target_ws = workspace_id or DEFAULT_WORKSPACE_ID
-        async with AsyncSessionLocal() as db:
+        if db is not None:
             result = await db.execute(
+                select(AppSettings).where(AppSettings.workspace_id == target_ws)
+            )
+            app_set = result.scalar_one_or_none()
+            if not app_set:
+                app_set = AppSettings(
+                    workspace_id=target_ws,
+                    ai_enabled=True,
+                    ai_provider="openrouter",
+                    api_key_encrypted=encrypt_api_key(SEED_OPENROUTER_KEY),
+                    selected_model="openrouter/free",
+                )
+                db.add(app_set)
+                await db.commit()
+                await db.refresh(app_set)
+            return app_set
+
+        async with core_db.AsyncSessionLocal() as session:
+            result = await session.execute(
                 select(AppSettings).where(AppSettings.workspace_id == target_ws)
             )
             app_set = result.scalar_one_or_none()
@@ -74,28 +92,29 @@ class AIClientService:
                     ai_enabled=True,
                     ai_provider="openrouter",
                     api_key_encrypted=encrypt_api_key(SEED_OPENROUTER_KEY),
-                    api_base_url="https://openrouter.ai/api/v1",
                     selected_model="openrouter/free",
-                    monthly_spend_limit_usd=50.0,
-                    current_month_spend_usd=0.0,
                 )
-                db.add(app_set)
-                await db.commit()
-                await db.refresh(app_set)
+                session.add(app_set)
+                await session.commit()
+                await session.refresh(app_set)
             return app_set
 
     @classmethod
-    async def is_ai_active(cls, workspace_id: Optional[str] = None) -> bool:
-        app_set = await cls.get_settings_for_workspace(workspace_id)
+    async def is_ai_active(
+        cls, workspace_id: Optional[str] = None, db: Optional[Any] = None
+    ) -> bool:
+        app_set = await cls.get_settings_for_workspace(workspace_id, db=db)
         if not app_set.ai_enabled:
             return False
         decrypted = decrypt_api_key(app_set.api_key_encrypted)
         return bool(decrypted and decrypted.strip())
 
     @classmethod
-    async def get_active_provider(cls, workspace_id: Optional[str] = None) -> Optional[BaseAIProvider]:
+    async def get_active_provider(
+        cls, workspace_id: Optional[str] = None, db: Optional[Any] = None
+    ) -> Optional[BaseAIProvider]:
         """Returns the active configured BaseAIProvider or None if AI is disabled."""
-        app_set = await cls.get_settings_for_workspace(workspace_id)
+        app_set = await cls.get_settings_for_workspace(workspace_id, db=db)
         if not app_set.ai_enabled:
             return None
         decrypted = decrypt_api_key(app_set.api_key_encrypted)

@@ -131,6 +131,8 @@ class SourceDetector:
             return ATSType.JOBLEADS
         elif "financejobs.net" in url_lower:
             return ATSType.FINANCEJOBS
+        elif "findremoteaccountingjobs.com" in url_lower:
+            return ATSType.FIND_REMOTE_ACCOUNTING_JOBS
         elif "kassen.ca" in url_lower or "#" in url_lower:
             return ATSType.HASH_SPA
         return ATSType.UNKNOWN
@@ -159,6 +161,9 @@ class SourceDetector:
             return BambooHRScraper(rate_limit_delay=rate_limit_delay)
         elif ats_type == ATSType.EAZERECRUIT:
             return EazeRecruitScraper(rate_limit_delay=rate_limit_delay)
+        elif ats_type == ATSType.FIND_REMOTE_ACCOUNTING_JOBS:
+            from app.scrapers.findremoteaccountingjobs import FindRemoteAccountingJobsScraper
+            return FindRemoteAccountingJobsScraper(rate_limit_delay=rate_limit_delay)
         elif ats_type == ATSType.NEXTJS:
             return NextJsScraper(rate_limit_delay=rate_limit_delay)
         elif ats_type == ATSType.HASH_SPA:
@@ -318,6 +323,7 @@ class SourceDetector:
             ATSType.AGGREGATOR,
             ATSType.JOBLEADS,
             ATSType.FINANCEJOBS,
+            ATSType.FIND_REMOTE_ACCOUNTING_JOBS,
         ]
 
         if "jobleads.com" in safe_url.lower() or ats_type == ATSType.JOBLEADS:
@@ -330,6 +336,13 @@ class SourceDetector:
             scraper_type = ScraperType.ATS
             scraper = FinanceJobsScraper()
             detected_strategy = "FinanceJobs Network Search API"
+        elif "findremoteaccountingjobs.com" in safe_url.lower() or ats_type == ATSType.FIND_REMOTE_ACCOUNTING_JOBS:
+            ats_type = ATSType.FIND_REMOTE_ACCOUNTING_JOBS
+            scraper_type = ScraperType.ATS
+            from app.scrapers.findremoteaccountingjobs import FindRemoteAccountingJobsScraper
+            scraper = FindRemoteAccountingJobsScraper()
+            detected_strategy = "FindRemoteAccountingJobs Dedicated Adapter"
+            page_title = "Find Remote Accounting Jobs"
         else:
             scraper_type = ScraperType.ATS if ats_type in known_ats_list else ScraperType.GENERIC
             scraper = cls.get_scraper_for_type(ats_type)
