@@ -22,14 +22,14 @@ if not exist "backend\.venv\Scripts\python.exe" (
 echo [2/3] Initializing Database & Seed Records...
 backend\.venv\Scripts\python.exe backend\app\seed.py
 
-echo [3/3] Starting Backend (Port 8000) and Frontend (Port 3000)...
+echo [3/3] Starting Backend (Port 8000) and Frontend (Port 3010)...
 echo.
 echo Starting FastAPI Backend server on http://localhost:8000
-start "Job Scraper - Backend (FastAPI)" cmd /k "cd /d %~dp0\backend && .venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8000 --reload"
+start "Job Scraper - Backend (FastAPI)" cmd /k "cd /d %~dp0\backend && .venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0 --port 8000 --reload"
 
 timeout /t 2 /nobreak >nul
 
-echo Starting Next.js Frontend on http://localhost:3000
+echo Starting Next.js Frontend on http://localhost:3010
 start "Job Scraper - Frontend (Next.js)" cmd /k "cd /d %~dp0\frontend && npm.cmd run dev"
 
 timeout /t 3 /nobreak >nul
@@ -37,8 +37,9 @@ timeout /t 3 /nobreak >nul
 echo.
 echo ===================================================================
 echo   Application successfully started!
-echo   - Web Console:   http://localhost:3000
+echo   - Web Console:   http://localhost:3010
 echo   - API Swagger:   http://localhost:8000/docs
+echo   - Extension API: http://localhost:8000/api/v1/extension/status
 echo ===================================================================
 echo.
 pause

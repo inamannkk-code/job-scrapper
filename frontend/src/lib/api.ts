@@ -24,7 +24,7 @@ export function getApiBaseUrl(): string {
 
     // If user is accessing from localhost/127.0.0.1 (local dev)
     if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
-      return (envUrl || "http://localhost:8010/api/v1").replace(/\/+$/, "");
+      return (envUrl || "http://localhost:8000/api/v1").replace(/\/+$/, "");
     }
 
     // Deployed to remote (Azure VM, Docker, Custom Domain, etc.):
@@ -38,7 +38,7 @@ export function getApiBaseUrl(): string {
     process.env.BACKEND_INTERNAL_URL ||
     process.env.BACKEND_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
-    "http://127.0.0.1:8010/api/v1";
+    "http://127.0.0.1:8000/api/v1";
   const trimmed = serverUrl.replace(/\/+$/, "");
   return trimmed.endsWith("/api/v1") ? trimmed : `${trimmed}/api/v1`;
 }

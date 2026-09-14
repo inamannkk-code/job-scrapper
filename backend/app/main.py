@@ -3,6 +3,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.router import api_router
+from app.api.v1.endpoints import extension
 from app.core.config import settings
 from app.core.database import Base, engine
 
@@ -207,20 +208,34 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS Middleware: allow all HTTP/HTTPS origins safely with credentials support via regex
+# CORS Middleware: allow all HTTP/HTTPS and Chrome extension origins safely with credentials support
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[str(origin) for origin in settings.BACKEND_CORS_ORIGINS],
-    allow_origin_regex=r"^https?://.*$",
+    allow_origin_regex=r"^(https?://.*|chrome-extension://.*)$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def normalize_path_middleware(request: Request, call_next):
+    # Normalize double or multiple adjacent slashes in path (e.g., //api/v1 -> /api/v1)
+    if "//" in request.scope.get("path", ""):
+        import re
+        request.scope["path"] = re.sub(r"/+", "/", request.scope["path"])
+    return await call_next(request)
+
+
 # Mount API Routers
 app.include_router(api_router, prefix=settings.API_V1_STR)
 app.include_router(api_router, prefix="/api/backend/api/v1")
 app.include_router(api_router, prefix="/api/backend/v1")
+app.include_router(api_router, prefix="/api")
+# Also mount extension directly so /extension/status and /api/extension/status resolve without 404
+app.include_router(extension.router, prefix="/extension", tags=["Browser Extension Direct"])
+app.include_router(extension.router, prefix="/api/extension", tags=["Browser Extension Direct"])
 
 
 @app.get("/health", tags=["Health"])

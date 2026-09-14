@@ -48,13 +48,58 @@ async function getConfig() {
   return Object.assign({}, DEFAULT_CONFIG, data.config || {});
 }
 
+// Helper to normalize and build candidates across hosts (localhost, 127.0.0.1) and ports (8000, 8010)
+function buildCandidateUrls(rawUrl) {
+  let cleaned = (rawUrl || "http://127.0.0.1:8000").trim().replace(/\/+$/, "");
+  if (cleaned.endsWith("/api/v1")) {
+    cleaned = cleaned.slice(0, -"/api/v1".length).replace(/\/+$/, "");
+  }
+
+  const list = [cleaned];
+  if (cleaned.includes("localhost")) {
+    list.push(cleaned.replace("localhost", "127.0.0.1"));
+  } else if (cleaned.includes("127.0.0.1")) {
+    list.push(cleaned.replace("127.0.0.1", "localhost"));
+  }
+
+  const expanded = [];
+  for (const u of list) {
+    expanded.push(u);
+    if (u.includes(":8000")) {
+      expanded.push(u.replace(":8000", ":8010"));
+    } else if (u.includes(":8010")) {
+      expanded.push(u.replace(":8010", ":8000"));
+    }
+  }
+
+  return [...new Set(expanded)];
+}
+
+// Helper to fetch with automatic multi-host, multi-port fallback
+async function fetchWithFallback(endpointPath, options = {}) {
+  const config = await getConfig();
+  const cleanPath = endpointPath.startsWith("/") ? endpointPath : `/${endpointPath}`;
+  const baseUrls = buildCandidateUrls(config.backendUrl);
+
+  let lastError = null;
+  for (const base of baseUrls) {
+    try {
+      const fullUrl = `${base}${cleanPath}`;
+      const resp = await fetch(fullUrl, options);
+      return resp;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError || new Error("Failed to connect to backend");
+}
+
 // Ping FastAPI backend status
 async function checkBackendStatus() {
   const config = await getConfig();
   try {
-    const resp = await fetch(`${config.backendUrl}/api/v1/extension/status`, {
-      headers: config.apiKey ? { "Authorization": `Bearer ${config.apiKey}` } : {}
-    });
+    const headers = config.apiKey ? { "Authorization": `Bearer ${config.apiKey}` } : {};
+    const resp = await fetchWithFallback(`/api/v1/extension/status`, { headers });
     if (resp.ok) {
       const data = await resp.json();
       return { connected: true, data: data };
@@ -68,7 +113,6 @@ async function checkBackendStatus() {
 // Ingest jobs to FastAPI backend or push to offline queue
 async function ingestJobs(payload) {
   const config = await getConfig();
-  const url = `${config.backendUrl}/api/v1/extension/ingest`;
 
   // Attach workspace_id if not present
   if (!payload.workspace_id) {
@@ -81,7 +125,7 @@ async function ingestJobs(payload) {
       headers["Authorization"] = `Bearer ${config.apiKey}`;
     }
 
-    const resp = await fetch(url, {
+    const resp = await fetchWithFallback(`/api/v1/extension/ingest`, {
       method: "POST",
       headers: headers,
       body: JSON.stringify(payload)
@@ -136,7 +180,7 @@ async function flushQueue() {
       const headers = { "Content-Type": "application/json" };
       if (config.apiKey) headers["Authorization"] = `Bearer ${config.apiKey}`;
 
-      const resp = await fetch(`${config.backendUrl}/api/v1/extension/ingest`, {
+      const resp = await fetchWithFallback(`/api/v1/extension/ingest`, {
         method: "POST",
         headers: headers,
         body: JSON.stringify(item.payload)
@@ -163,7 +207,6 @@ async function flushQueue() {
 // AI Extraction request via backend
 async function requestAiExtract(aiPayload) {
   const config = await getConfig();
-  const url = `${config.backendUrl}/api/v1/extension/ai-extract`;
 
   if (!aiPayload.workspace_id) {
     aiPayload.workspace_id = config.workspaceId;
@@ -172,7 +215,7 @@ async function requestAiExtract(aiPayload) {
   const headers = { "Content-Type": "application/json" };
   if (config.apiKey) headers["Authorization"] = `Bearer ${config.apiKey}`;
 
-  const resp = await fetch(url, {
+  const resp = await fetchWithFallback(`/api/v1/extension/ai-extract`, {
     method: "POST",
     headers: headers,
     body: JSON.stringify(aiPayload)
