@@ -501,3 +501,108 @@ body {
 .hidden {
   display: none !important;
 }
+
+/* Pagination Bar */
+.pagination-bar {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background-color: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: var(--radius);
+}
+
+.pagination-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.pagination-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.pagination-badge {
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background-color: #e0e7ff;
+  color: #4338ca;
+}
+
+.pagination-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.pagination-actions .btn {
+  flex: 1;
+}
+
+.pagination-progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--accent-color);
+}
+
+.spinner.small {
+  width: 12px;
+  height: 12px;
+  border-width: 1.5px;
+  margin-bottom: 0;
+}
+
+/* Source / Company Selector */
+.source-selector-card {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+}
+
+.source-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+.source-dropdown {
+  width: 100%;
+  padding: 5px 8px;
+  font-size: 11px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  background-color: white;
+  color: var(--text-primary);
+  outline: none;
+  cursor: pointer;
+}
+
+.source-dropdown:focus {
+  border-color: var(--accent-color);
+}
+
+.source-name-input {
+  width: 100%;
+  margin-top: 6px;
+  padding: 5px 8px;
+  font-size: 11px;
+  border: 1px solid var(--accent-color);
+  border-radius: var(--radius);
+  outline: none;
+  background-color: white;
+}
+

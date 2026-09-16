@@ -47,12 +47,45 @@
         <button id="previewBtn" class="link-btn">Inspect JSON</button>
       </div>
 
+      <!-- Pagination Control Bar (Multi-Page / Show More) -->
+      <div id="paginationBar" class="pagination-bar hidden">
+        <div class="pagination-header">
+          <div class="pagination-title">
+            <span class="pagination-icon">📄</span>
+            <span id="paginationInfoText">Page 1 detected</span>
+          </div>
+          <span id="paginationBadge" class="pagination-badge">Multi-Page</span>
+        </div>
+        <div class="pagination-actions">
+          <button id="loadNextPageBtn" class="btn small-btn secondary-btn" title="Fetch next page and append jobs">
+            ▶ Next Page (+)
+          </button>
+          <button id="autoPaginateBtn" class="btn small-btn primary-btn" title="Automatically harvest up to 5 subsequent pages">
+            ⚡ Auto-Harvest (5 Pages)
+          </button>
+        </div>
+        <div id="paginationProgress" class="pagination-progress hidden">
+          <div class="spinner small"></div>
+          <span id="paginationProgressText">Harvesting next page...</span>
+        </div>
+      </div>
+
       <!-- Job List (Dry-run preview) -->
       <div id="jobsList" class="jobs-list">
         <div class="empty-state">
           <div class="spinner"></div>
           <p>Analyzing page structure...</p>
         </div>
+      </div>
+
+      <!-- Target Source / Company Selector -->
+      <div class="source-selector-card">
+        <label for="sourceSelect" class="source-label">🏢 Target Source / Company:</label>
+        <select id="sourceSelect" class="source-dropdown">
+          <option value="auto">Auto-Detect (Current Domain)</option>
+          <option value="new">+ Create New Source / Company...</option>
+        </select>
+        <input type="text" id="newSourceNameInput" class="source-name-input hidden" placeholder="Enter company / source name (e.g. Tax Jobs UK)">
       </div>
 
       <!-- AI Fallback Callout (shown if level 3) -->

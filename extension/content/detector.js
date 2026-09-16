@@ -9,6 +9,8 @@ window.JobPageDetector = {
     const title = document.title;
     const hostname = window.location.hostname;
 
+    const pagination = window.JobPaginationDetector ? window.JobPaginationDetector.detect() : null;
+
     // 1. Level 1: Try JSON-LD Schema.org
     let jobs = window.JsonLdExtractor ? window.JsonLdExtractor.extract() : [];
     if (jobs && jobs.length > 0) {
@@ -17,6 +19,7 @@ window.JobPageDetector = {
         level: 1,
         page_type: jobs.length === 1 ? "detail" : "listing",
         jobs: jobs,
+        pagination: pagination,
         source: { url: url, domain: hostname }
       };
     }
@@ -29,6 +32,7 @@ window.JobPageDetector = {
         level: 1,
         page_type: jobs.length === 1 ? "detail" : "listing",
         jobs: jobs,
+        pagination: pagination,
         source: { url: url, domain: hostname }
       };
     }
@@ -41,6 +45,7 @@ window.JobPageDetector = {
         level: 2,
         page_type: jobs.length === 1 ? "detail" : "listing",
         jobs: jobs,
+        pagination: pagination,
         source: { url: url, domain: hostname }
       };
     }
@@ -52,6 +57,7 @@ window.JobPageDetector = {
       level: 3,
       page_type: "unknown",
       jobs: [],
+      pagination: pagination,
       clean_content: cleanText,
       page_title: title,
       source: { url: url, domain: hostname }

@@ -4,7 +4,8 @@
  * using structural heuristics without hardcoding site-specific selectors.
  */
 window.GenericExtractor = {
-  extract: function () {
+  extract: function (rootDoc = document, baseUrl = window.location.href) {
+    const doc = rootDoc || document;
     const jobs = [];
     const seenUrls = new Set();
 
@@ -16,12 +17,12 @@ window.GenericExtractor = {
       "a[id*='job']", "a[class*='job-title']", "a[class*='jobTitle']"
     ];
 
-    const links = Array.from(document.querySelectorAll(jobLinkSelectors.join(", ")));
+    const links = Array.from(doc.querySelectorAll(jobLinkSelectors.join(", ")));
     
     // Filter out generic navigation links like "/jobs" or "/careers"
     const validJobLinks = links.filter(link => {
-      const href = link.href;
-      if (!href || href.endsWith("/jobs") || href.endsWith("/jobs/") || href.endsWith("/careers") || href.endsWith("/careers/")) {
+      const rawHref = link.getAttribute("href") || link.href;
+      if (!rawHref || rawHref.endsWith("/jobs") || rawHref.endsWith("/jobs/") || rawHref.endsWith("/careers") || rawHref.endsWith("/careers/")) {
         return false;
       }
       const text = (link.innerText || link.textContent || "").trim();
@@ -30,11 +31,18 @@ window.GenericExtractor = {
 
     if (validJobLinks.length >= 2) {
       validJobLinks.forEach(link => {
-        if (seenUrls.has(link.href)) return;
-        seenUrls.add(link.href);
+        let absUrl = link.href;
+        try {
+          absUrl = new URL(link.getAttribute("href") || link.href, baseUrl).href;
+        } catch {
+          absUrl = link.href;
+        }
 
-        const card = this.findCardContainer(link);
-        const job = this.extractFromCard(card, link);
+        if (seenUrls.has(absUrl)) return;
+        seenUrls.add(absUrl);
+
+        const card = this.findCardContainer(link, doc);
+        const job = this.extractFromCard(card, link, absUrl, doc);
         if (job && job.title) {
           jobs.push(job);
         }
@@ -68,7 +76,8 @@ window.GenericExtractor = {
     return link.parentElement || link;
   },
 
-  extractFromCard: function (card, link) {
+  extractFromCard: function (card, link, resolvedUrl, rootDoc) {
+    const doc = rootDoc || document;
     const rawTitle = (link.innerText || link.textContent || "").trim();
     if (!rawTitle) return null;
 
@@ -79,7 +88,7 @@ window.GenericExtractor = {
       company = companyEl.innerText.trim();
     } else {
       // Fallback: title attribute or document title
-      company = document.title.split(" - ")[0] || document.title.split(" | ")[0] || "Company";
+      company = (doc.title || document.title || "").split(" - ")[0] || "Company";
     }
 
     // Search card for location
@@ -113,7 +122,7 @@ window.GenericExtractor = {
       company: company,
       location: location,
       salary: salary,
-      job_url: link.href,
+      job_url: resolvedUrl || link.href,
       description: null,
       remote_type: remoteType,
       extractor: "generic-dom-cards"

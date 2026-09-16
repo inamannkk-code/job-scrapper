@@ -7,12 +7,15 @@
 let currentDetection = null;
 let activeJobs = [];
 let currentTabId = null;
+let currentPagination = null;
+let availableSources = [];
 
 document.addEventListener("DOMContentLoaded", async () => {
   initElements();
   bindEvents();
   await loadStats();
   await checkBackend();
+  await loadAvailableSources();
   await scanCurrentTab();
   await checkQueueStatus();
 });
@@ -36,6 +39,17 @@ function initElements() {
     selectionControls: document.getElementById("selectionControls"),
     selectAllCheckbox: document.getElementById("selectAllCheckbox"),
     previewBtn: document.getElementById("previewBtn"),
+    // Pagination Controls
+    paginationBar: document.getElementById("paginationBar"),
+    paginationInfoText: document.getElementById("paginationInfoText"),
+    paginationBadge: document.getElementById("paginationBadge"),
+    loadNextPageBtn: document.getElementById("loadNextPageBtn"),
+    autoPaginateBtn: document.getElementById("autoPaginateBtn"),
+    paginationProgress: document.getElementById("paginationProgress"),
+    paginationProgressText: document.getElementById("paginationProgressText"),
+    // Source Selector
+    sourceSelect: document.getElementById("sourceSelect"),
+    newSourceNameInput: document.getElementById("newSourceNameInput"),
     // Lists
     jobsList: document.getElementById("jobsList"),
     aiCard: document.getElementById("aiFallbackCard"),
@@ -74,6 +88,13 @@ function bindEvents() {
     boxes.forEach(b => b.checked = checked);
     updateCaptureButtonState();
   });
+
+  // Pagination Actions
+  els.loadNextPageBtn.addEventListener("click", handleLoadNextPage);
+  els.autoPaginateBtn.addEventListener("click", handleAutoPaginate);
+
+  // Source Selector
+  els.sourceSelect.addEventListener("change", handleSourceSelectChange);
 
   // Modal
   els.previewBtn.addEventListener("click", openPreviewModal);
@@ -145,6 +166,25 @@ function renderDetectionResults(data) {
   activeJobs = data.jobs || [];
   els.detectedCount.innerText = activeJobs.length;
 
+  // Handle Pagination Detection
+  if (data.pagination && data.pagination.has_pagination) {
+    currentPagination = data.pagination;
+    els.paginationBar.classList.remove("hidden");
+    const totalPagesStr = data.pagination.total_pages ? `of ~${data.pagination.total_pages}` : "";
+    els.paginationInfoText.innerText = `Page ${data.pagination.current_page || 1} ${totalPagesStr} detected`;
+    els.paginationBadge.innerText = data.pagination.type === "load_more_button" ? "Load More" : "Multi-Page";
+    if (data.pagination.type === "load_more_button") {
+      els.loadNextPageBtn.innerText = "▶ Click Show More";
+      els.autoPaginateBtn.innerText = "⚡ Auto-Load (5x)";
+    } else {
+      els.loadNextPageBtn.innerText = "▶ Next Page (+)";
+      els.autoPaginateBtn.innerText = "⚡ Auto-Harvest (5 Pages)";
+    }
+  } else {
+    currentPagination = null;
+    els.paginationBar.classList.add("hidden");
+  }
+
   if (activeJobs.length === 0) {
     els.jobsList.innerHTML = `
       <div class="empty-state">
@@ -201,7 +241,7 @@ function updateCaptureButtonState() {
   }
 }
 
-// Ingest Action
+// Ingest Action (with Target Source / Company integration)
 async function captureSelectedJobs() {
   const checkedBoxes = Array.from(els.jobsList.querySelectorAll('input[type="checkbox"]:checked'));
   if (checkedBoxes.length === 0) return;
@@ -212,10 +252,22 @@ async function captureSelectedJobs() {
   els.captureBtn.disabled = true;
   els.captureBtn.innerText = "Sending to Backend...";
 
+  // Resolve Target Source / Company
+  const selectedSourceVal = els.sourceSelect.value;
+  let sourceId = null;
+  let customSourceName = null;
+  if (selectedSourceVal === "new") {
+    customSourceName = els.newSourceNameInput.value.trim() || null;
+  } else if (selectedSourceVal !== "auto") {
+    sourceId = parseInt(selectedSourceVal, 10);
+  }
+
   const payload = {
     source: currentDetection.source,
     capture_type: currentDetection.page_type,
-    jobs: jobsToIngest
+    jobs: jobsToIngest,
+    source_id: sourceId,
+    custom_source_name: customSourceName
   };
 
   chrome.runtime.sendMessage({ type: "INGEST_JOBS", payload: payload }, async (res) => {
@@ -226,6 +278,7 @@ async function captureSelectedJobs() {
       const r = res.result;
       showToast(`✓ ${r.created} new jobs added · ${r.duplicates} duplicates`, "success");
       await loadStats();
+      await loadAvailableSources(); // Refresh source counts
     } else if (res && res.queued) {
       showToast(`📦 Saved to local queue (Backend offline)`, "success");
       await checkQueueStatus();
@@ -233,6 +286,162 @@ async function captureSelectedJobs() {
       showToast(`Error: ${res?.error || "Failed to capture"}`, "error");
     }
   });
+}
+
+// --- Pagination Handlers ---
+
+async function handleLoadNextPage() {
+  if (!currentPagination || !currentPagination.has_pagination) return;
+  els.loadNextPageBtn.disabled = true;
+  els.autoPaginateBtn.disabled = true;
+  els.paginationProgress.classList.remove("hidden");
+  els.paginationProgressText.innerText = "Loading next batch...";
+
+  if (currentPagination.type === "url_next" && currentPagination.next_url) {
+    chrome.tabs.sendMessage(currentTabId, {
+      type: "FETCH_NEXT_PAGE",
+      target_url: currentPagination.next_url
+    }, (res) => {
+      els.loadNextPageBtn.disabled = false;
+      els.autoPaginateBtn.disabled = false;
+      els.paginationProgress.classList.add("hidden");
+
+      if (res && res.success && res.jobs) {
+        appendJobs(res.jobs, res.pagination);
+        showToast(`✓ Added ${res.jobs.length} jobs from next page!`, "success");
+      } else {
+        showToast(`Could not fetch next page: ${res?.error || "Unknown error"}`, "error");
+      }
+    });
+  } else if (currentPagination.type === "load_more_button") {
+    chrome.tabs.sendMessage(currentTabId, {
+      type: "CLICK_LOAD_MORE",
+      button_id: currentPagination.button_id
+    }, (res) => {
+      els.loadNextPageBtn.disabled = false;
+      els.autoPaginateBtn.disabled = false;
+      els.paginationProgress.classList.add("hidden");
+
+      if (res && res.success && res.data && res.data.jobs) {
+        appendJobs(res.data.jobs, res.data.pagination);
+        showToast(`✓ Loaded more jobs!`, "success");
+      } else {
+        showToast(`Could not load more: ${res?.error || "Button click failed"}`, "error");
+      }
+    });
+  }
+}
+
+async function handleAutoPaginate() {
+  if (!currentPagination || !currentPagination.has_pagination) return;
+  els.loadNextPageBtn.disabled = true;
+  els.autoPaginateBtn.disabled = true;
+  els.paginationProgress.classList.remove("hidden");
+
+  let pagesFetched = 0;
+  let totalNewJobs = 0;
+  const maxPages = 5;
+
+  for (let i = 0; i < maxPages; i++) {
+    if (!currentPagination || !currentPagination.has_pagination) break;
+    els.paginationProgressText.innerText = `Harvesting page ${i + 2} of up to ${maxPages}...`;
+
+    if (currentPagination.type === "url_next" && currentPagination.next_url) {
+      const res = await new Promise(resolve => {
+        chrome.tabs.sendMessage(currentTabId, {
+          type: "FETCH_NEXT_PAGE",
+          target_url: currentPagination.next_url
+        }, resolve);
+      });
+
+      if (res && res.success && res.jobs && res.jobs.length > 0) {
+        const added = appendJobs(res.jobs, res.pagination);
+        totalNewJobs += added;
+        pagesFetched++;
+        if (!res.pagination || !res.pagination.next_url) break;
+      } else {
+        break;
+      }
+    } else if (currentPagination.type === "load_more_button") {
+      const res = await new Promise(resolve => {
+        chrome.tabs.sendMessage(currentTabId, {
+          type: "CLICK_LOAD_MORE",
+          button_id: currentPagination.button_id
+        }, resolve);
+      });
+
+      if (res && res.success && res.data && res.data.jobs) {
+        const added = appendJobs(res.data.jobs, res.data.pagination);
+        totalNewJobs += added;
+        pagesFetched++;
+        if (added === 0) break;
+      } else {
+        break;
+      }
+    }
+  }
+
+  els.loadNextPageBtn.disabled = false;
+  els.autoPaginateBtn.disabled = false;
+  els.paginationProgress.classList.add("hidden");
+  showToast(`✓ Harvested ${pagesFetched} additional pages (${totalNewJobs} new jobs)!`, "success");
+}
+
+function appendJobs(newJobs, nextPagination) {
+  const existingUrls = new Set(activeJobs.map(j => j.job_url));
+  let addedCount = 0;
+  newJobs.forEach(j => {
+    if (!existingUrls.has(j.job_url)) {
+      existingUrls.add(j.job_url);
+      activeJobs.push(j);
+      addedCount++;
+    }
+  });
+
+  if (nextPagination) {
+    currentPagination = nextPagination;
+    const totalPagesStr = nextPagination.total_pages ? `of ~${nextPagination.total_pages}` : "";
+    els.paginationInfoText.innerText = `Page ${nextPagination.current_page || 1} ${totalPagesStr} detected`;
+  }
+
+  if (currentDetection) {
+    currentDetection.jobs = activeJobs;
+  }
+  renderDetectionResults(currentDetection);
+  return addedCount;
+}
+
+// --- Source Selection Handlers ---
+
+async function loadAvailableSources() {
+  chrome.runtime.sendMessage({ type: "GET_SOURCES" }, (res) => {
+    if (res && res.success && res.sources) {
+      availableSources = res.sources;
+      const currentVal = els.sourceSelect.value;
+      els.sourceSelect.innerHTML = `
+        <option value="auto">Auto-Detect (Current Domain)</option>
+        <option value="new">+ Create New Source / Company...</option>
+      `;
+      availableSources.forEach(s => {
+        const opt = document.createElement("option");
+        opt.value = String(s.id);
+        opt.innerText = `${s.name} (${s.domain || "custom"})`;
+        els.sourceSelect.appendChild(opt);
+      });
+      if (currentVal && Array.from(els.sourceSelect.options).some(o => o.value === currentVal)) {
+        els.sourceSelect.value = currentVal;
+      }
+    }
+  });
+}
+
+function handleSourceSelectChange() {
+  if (els.sourceSelect.value === "new") {
+    els.newSourceNameInput.classList.remove("hidden");
+    els.newSourceNameInput.focus();
+  } else {
+    els.newSourceNameInput.classList.add("hidden");
+  }
 }
 
 // Run AI Extraction (Level 3)

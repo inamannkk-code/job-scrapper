@@ -52,6 +52,8 @@ class ExtensionIngestRequest(BaseModel):
     jobs: List[ExtensionJobItem]
     workspace_id: Optional[str] = None
     folder_id: Optional[int] = None
+    source_id: Optional[int] = None
+    custom_source_name: Optional[str] = None
     trigger_ai_enrichment: bool = False
 
 
@@ -101,6 +103,31 @@ async def get_extension_status(
         "ai_active": ai_active,
         "workspace_id": target_ws,
     }
+
+
+@router.get("/sources")
+async def get_extension_sources(
+    workspace_id: Optional[str] = None,
+    db: AsyncSession = Depends(get_db),
+) -> List[Dict[str, Any]]:
+    """Returns list of existing sources in workspace for extension dropdown."""
+    target_ws = workspace_id or DEFAULT_WORKSPACE_ID
+    query = (
+        select(Source)
+        .where(Source.workspace_id == target_ws)
+        .order_by(Source.name.asc())
+    )
+    result = await db.execute(query)
+    sources = result.scalars().all()
+    return [
+        {
+            "id": s.id,
+            "name": s.name,
+            "domain": s.domain,
+            "url": s.url,
+        }
+        for s in sources
+    ]
 
 
 @router.get("/download")
@@ -176,16 +203,63 @@ async def ingest_jobs_from_extension(
         except Exception:
             domain = "web-capture"
 
-    # Find or create a Source for this domain/extension capture
-    source_query = select(Source).where(
-        Source.workspace_id == target_ws,
-        Source.url == req.source.url,
-    )
-    source_res = await db.execute(source_query)
-    source = source_res.scalar_one_or_none()
+    source = None
+
+    # 1. Direct source_id selection from extension dropdown
+    if req.source_id:
+        source_res = await db.execute(
+            select(Source).where(
+                Source.id == req.source_id,
+                Source.workspace_id == target_ws
+            )
+        )
+        source = source_res.scalar_one_or_none()
+
+    # 2. Custom source / company name created from extension
+    if not source and req.custom_source_name and req.custom_source_name.strip():
+        custom_name = req.custom_source_name.strip()
+        custom_query = select(Source).where(
+            Source.workspace_id == target_ws,
+            Source.name == custom_name,
+        )
+        custom_res = await db.execute(custom_query)
+        source = custom_res.scalar_one_or_none()
+        if not source:
+            # Check if url is already taken by another source
+            url_check = await db.execute(
+                select(Source).where(Source.url == req.source.url)
+            )
+            existing_by_url = url_check.scalar_one_or_none()
+            if existing_by_url:
+                existing_by_url.name = custom_name
+                source = existing_by_url
+                await db.commit()
+                await db.refresh(source)
+            else:
+                source = Source(
+                    name=custom_name,
+                    url=req.source.url,
+                    domain=domain,
+                    workspace_id=target_ws,
+                    scraper_type=ScraperType.GENERIC,
+                    ats_type=ATSType.GENERIC,
+                    is_auto_fetch_enabled=False,
+                    is_ai_enabled=True,
+                )
+                db.add(source)
+                await db.commit()
+                await db.refresh(source)
+
+    # 3. Fallback: match by exact URL or Browser Capture: domain
+    if not source:
+        source_query = select(Source).where(
+            Source.workspace_id == target_ws,
+            Source.url == req.source.url,
+        )
+        source_res = await db.execute(source_query)
+        source = source_res.scalar_one_or_none()
 
     if not source:
-        # Fallback: search by domain
         domain_query = select(Source).where(
             Source.workspace_id == target_ws,
             Source.name == f"Browser Capture: {domain}",

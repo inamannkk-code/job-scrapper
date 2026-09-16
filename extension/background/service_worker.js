@@ -250,4 +250,25 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch(err => sendResponse({ success: false, error: err.message }));
     return true;
   }
+
+  if (message.type === "GET_SOURCES") {
+    fetchSources().then(sendResponse);
+    return true;
+  }
 });
+
+// Fetch sources for extension dropdown
+async function fetchSources() {
+  const config = await getConfig();
+  try {
+    const headers = config.apiKey ? { "Authorization": `Bearer ${config.apiKey}` } : {};
+    const resp = await fetchWithFallback(`/api/v1/extension/sources`, { headers });
+    if (resp.ok) {
+      const data = await resp.json();
+      return { success: true, sources: data };
+    }
+    return { success: false, sources: [], error: `HTTP ${resp.status}` };
+  } catch (err) {
+    return { success: false, sources: [], error: err.message };
+  }
+}
