@@ -20,6 +20,7 @@ from app.models.source import ATSType, ScraperType, Source
 from app.scrapers.base import ExtractedJob
 from app.scrapers.deduplicator import upsert_canonical_job
 from app.services.ai_enricher import AIEnrichmentService, classify_job_deterministic
+from app.services.description_hydrator import DescriptionHydrationService
 
 logger = logging.getLogger(__name__)
 
@@ -342,6 +343,13 @@ async def ingest_jobs_from_extension(
             failed_count += 1
 
     await db.commit()
+
+    # Automatically trigger background description hydration for newly ingested jobs
+    if job_ids:
+        background_tasks.add_task(
+            DescriptionHydrationService.hydrate_jobs_background,
+            job_ids=job_ids,
+        )
 
     msg = f"Processed {len(req.jobs)} jobs: {created_count} created, {duplicate_count} duplicates"
     if failed_count > 0:

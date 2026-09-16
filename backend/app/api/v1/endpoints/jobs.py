@@ -1,7 +1,7 @@
 import datetime
 import math
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy import delete, distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -651,4 +651,53 @@ async def enrich_single_job(id: int, db: AsyncSession = Depends(get_db)) -> Any:
         await db.refresh(job)
 
     return await get_job(id, db)
+
+
+@router.post("/{id}/hydrate-description", response_model=JobResponse)
+async def hydrate_job_description(id: int, db: AsyncSession = Depends(get_db)) -> Any:
+    """Fetches and populates the complete markdown description from the job's permalink."""
+    from app.services.description_hydrator import DescriptionHydrationService
+    job = await db.get(Job, id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    await DescriptionHydrationService.hydrate_single_job(id, db=db)
+    await db.refresh(job)
+    return await get_job(id, db)
+
+
+@router.post("/hydrate-missing", response_model=MessageResponse)
+async def hydrate_missing_descriptions(
+    background_tasks: BackgroundTasks,
+    workspace_id: Optional[str] = None,
+    limit: int = Query(50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    """Dispatches background hydration for all jobs currently missing a description."""
+    from app.services.description_hydrator import DescriptionHydrationService
+    target_ws = workspace_id or "default"
+    stmt = (
+        select(Job.id)
+        .where(
+            Job.workspace_id == target_ws,
+            or_(
+                Job.description_markdown.is_(None),
+                func.length(Job.description_markdown) < 50,
+            ),
+        )
+        .limit(limit)
+    )
+    result = await db.execute(stmt)
+    job_ids = list(result.scalars().all())
+    if not job_ids:
+        return MessageResponse(message="No jobs missing descriptions found.")
+
+    background_tasks.add_task(
+        DescriptionHydrationService.hydrate_jobs_background,
+        job_ids=job_ids,
+    )
+    return MessageResponse(
+        message=f"Queued {len(job_ids)} jobs for background description hydration."
+    )
+
 

@@ -38,7 +38,9 @@
         "content/extractors/ats.js",
         "content/extractors/generic.js",
         "content/extractors/pagination.js",
+        "content/paginator.js",
         "content/detector.js",
+        "content/auto_runner.js",
         "content/content_script.js"
       ],
       "run_at": "document_idle"

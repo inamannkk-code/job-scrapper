@@ -127,5 +127,43 @@
       }
       return true;
     }
+
+    if (message.type === "START_AUTO_RUNNER") {
+      try {
+        if (window.JobAutoRunner) {
+          window.JobAutoRunner.start();
+          sendResponse({ success: true, state: window.JobAutoRunner.state });
+        } else {
+          sendResponse({ success: false, error: "Auto runner not initialized" });
+        }
+      } catch (err) {
+        sendResponse({ success: false, error: err.message });
+      }
+      return true;
+    }
+
+    if (message.type === "PAUSE_AUTO_RUNNER") {
+      try {
+        if (window.JobAutoRunner) {
+          window.JobAutoRunner.pause();
+          sendResponse({ success: true, state: window.JobAutoRunner.state });
+        } else {
+          sendResponse({ success: false, error: "Auto runner not initialized" });
+        }
+      } catch (err) {
+        sendResponse({ success: false, error: err.message });
+      }
+      return true;
+    }
+
+    if (message.type === "GET_RUNNER_STATUS") {
+      sendResponse({
+        success: true,
+        state: window.JobAutoRunner ? window.JobAutoRunner.state : "IDLE",
+        pageCount: window.JobAutoRunner ? window.JobAutoRunner.pageCount : 1,
+        totalCaptured: window.JobAutoRunner ? window.JobAutoRunner.totalJobsCaptured : 0
+      });
+      return true;
+    }
   });
 })();

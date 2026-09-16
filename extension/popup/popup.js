@@ -44,7 +44,7 @@ function initElements() {
     paginationInfoText: document.getElementById("paginationInfoText"),
     paginationBadge: document.getElementById("paginationBadge"),
     loadNextPageBtn: document.getElementById("loadNextPageBtn"),
-    autoPaginateBtn: document.getElementById("autoPaginateBtn"),
+    toggleRunnerBtn: document.getElementById("toggleRunnerBtn"),
     paginationProgress: document.getElementById("paginationProgress"),
     paginationProgressText: document.getElementById("paginationProgressText"),
     // Source Selector
@@ -91,7 +91,7 @@ function bindEvents() {
 
   // Pagination Actions
   els.loadNextPageBtn.addEventListener("click", handleLoadNextPage);
-  els.autoPaginateBtn.addEventListener("click", handleAutoPaginate);
+  els.toggleRunnerBtn.addEventListener("click", handleToggleRunner);
 
   // Source Selector
   els.sourceSelect.addEventListener("change", handleSourceSelectChange);
@@ -332,59 +332,33 @@ async function handleLoadNextPage() {
   }
 }
 
-async function handleAutoPaginate() {
-  if (!currentPagination || !currentPagination.has_pagination) return;
-  els.loadNextPageBtn.disabled = true;
-  els.autoPaginateBtn.disabled = true;
-  els.paginationProgress.classList.remove("hidden");
+let isRunnerRunning = false;
 
-  let pagesFetched = 0;
-  let totalNewJobs = 0;
-  const maxPages = 5;
+async function handleToggleRunner() {
+  if (!currentTabId) return;
 
-  for (let i = 0; i < maxPages; i++) {
-    if (!currentPagination || !currentPagination.has_pagination) break;
-    els.paginationProgressText.innerText = `Harvesting page ${i + 2} of up to ${maxPages}...`;
-
-    if (currentPagination.type === "url_next" && currentPagination.next_url) {
-      const res = await new Promise(resolve => {
-        chrome.tabs.sendMessage(currentTabId, {
-          type: "FETCH_NEXT_PAGE",
-          target_url: currentPagination.next_url
-        }, resolve);
-      });
-
-      if (res && res.success && res.jobs && res.jobs.length > 0) {
-        const added = appendJobs(res.jobs, res.pagination);
-        totalNewJobs += added;
-        pagesFetched++;
-        if (!res.pagination || !res.pagination.next_url) break;
+  if (isRunnerRunning) {
+    chrome.tabs.sendMessage(currentTabId, { type: "PAUSE_AUTO_RUNNER" }, (res) => {
+      isRunnerRunning = false;
+      els.toggleRunnerBtn.innerText = "▶ Play Auto-Scrape";
+      els.toggleRunnerBtn.style.background = "#4f46e5";
+      els.paginationProgress.classList.add("hidden");
+      showToast("⏸ Auto-scrape paused.", "success");
+    });
+  } else {
+    chrome.tabs.sendMessage(currentTabId, { type: "START_AUTO_RUNNER" }, (res) => {
+      if (res && res.success) {
+        isRunnerRunning = true;
+        els.toggleRunnerBtn.innerText = "⏸ Pause Scraping";
+        els.toggleRunnerBtn.style.background = "#f59e0b";
+        els.paginationProgress.classList.remove("hidden");
+        els.paginationProgressText.innerText = "Auto-Scraper running continuously on page...";
+        showToast("▶ Auto-scraper started! Running on page.", "success");
       } else {
-        break;
+        showToast(`Failed to start runner: ${res?.error || "Unknown"}`, "error");
       }
-    } else if (currentPagination.type === "load_more_button") {
-      const res = await new Promise(resolve => {
-        chrome.tabs.sendMessage(currentTabId, {
-          type: "CLICK_LOAD_MORE",
-          button_id: currentPagination.button_id
-        }, resolve);
-      });
-
-      if (res && res.success && res.data && res.data.jobs) {
-        const added = appendJobs(res.data.jobs, res.data.pagination);
-        totalNewJobs += added;
-        pagesFetched++;
-        if (added === 0) break;
-      } else {
-        break;
-      }
-    }
+    });
   }
-
-  els.loadNextPageBtn.disabled = false;
-  els.autoPaginateBtn.disabled = false;
-  els.paginationProgress.classList.add("hidden");
-  showToast(`✓ Harvested ${pagesFetched} additional pages (${totalNewJobs} new jobs)!`, "success");
 }
 
 function appendJobs(newJobs, nextPagination) {

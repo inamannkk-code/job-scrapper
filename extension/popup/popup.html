@@ -47,7 +47,7 @@
         <button id="previewBtn" class="link-btn">Inspect JSON</button>
       </div>
 
-      <!-- Pagination Control Bar (Multi-Page / Show More) -->
+      <!-- Pagination & Continuous Runner Bar -->
       <div id="paginationBar" class="pagination-bar hidden">
         <div class="pagination-header">
           <div class="pagination-title">
@@ -60,8 +60,8 @@
           <button id="loadNextPageBtn" class="btn small-btn secondary-btn" title="Fetch next page and append jobs">
             ▶ Next Page (+)
           </button>
-          <button id="autoPaginateBtn" class="btn small-btn primary-btn" title="Automatically harvest up to 5 subsequent pages">
-            ⚡ Auto-Harvest (5 Pages)
+          <button id="toggleRunnerBtn" class="btn small-btn primary-btn" style="background: #4f46e5;" title="Continuously scrape jobs and advance pages automatically">
+            ▶ Play Auto-Scrape
           </button>
         </div>
         <div id="paginationProgress" class="pagination-progress hidden">

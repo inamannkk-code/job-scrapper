@@ -102,14 +102,16 @@ def find_jobposting_jsonld(data: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
-def detect_protection(html: str) -> str:
+def detect_protection(html: str, status_code: int = 200) -> str:
     """Identifies Cloudflare or Turnstile challenge interstitials."""
     if not html:
         return "none"
     html_lower = html.lower()
-    if "challenges.cloudflare.com" in html_lower and ("just a moment..." in html_lower or "turnstile" in html_lower):
+    if "<title>just a moment..." in html_lower or "<title>attention required!" in html_lower or "<title>verify you are human" in html_lower:
         return "cloudflare_turnstile"
-    if "just a moment..." in html_lower or "verify you are human" in html_lower:
+    if 'id="challenge-form"' in html_lower or 'action="/?__cf_chl_' in html_lower or 'id="cf-please-wait"' in html_lower or 'id="challenge-running"' in html_lower:
+        return "cloudflare_turnstile"
+    if status_code in (403, 503) and ("challenges.cloudflare.com" in html_lower or "turnstile" in html_lower or "cf-ray" in html_lower):
         return "cloudflare_turnstile"
     return "none"
 
@@ -361,7 +363,7 @@ class FindRemoteAccountingJobsScraper(BaseScraper):
                 break
 
             # Cloudflare / Turnstile protection check
-            prot = detect_protection(html)
+            prot = detect_protection(html, status)
             if prot != "none":
                 logger.warning("Protection detected on %s: %s", current_url, prot)
                 break

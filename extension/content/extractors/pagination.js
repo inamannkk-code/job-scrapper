@@ -7,6 +7,9 @@ window.JobPaginationDetector = {
   detect: function (rootDoc = document, currentUrl = (window.location ? window.location.href : "")) {
     const doc = rootDoc || document;
     const pageUrl = currentUrl || (window.location ? window.location.href : "");
+    const currPage = this.detectCurrentPage(doc, pageUrl);
+    const totalPages = this.detectTotalPages(doc);
+    const targetNextPage = currPage + 1;
 
     // 1. Check for Next Page Link via standard rel="next" or class
     const nextLinkSelectors = [
@@ -26,15 +29,18 @@ window.JobPaginationDetector = {
       const el = doc.querySelector(sel);
       if (el) {
         const rawHref = el.getAttribute("href") || el.href;
-        if (rawHref && !rawHref.startsWith("javascript:") && rawHref !== pageUrl) {
-          return {
-            has_pagination: true,
-            type: "url_next",
-            next_url: this.toAbsoluteUrl(rawHref, pageUrl),
-            current_page: this.detectCurrentPage(doc, pageUrl),
-            total_pages: this.detectTotalPages(doc),
-            label: (el.innerText || "Next Page").trim()
-          };
+        if (rawHref && !rawHref.startsWith("javascript:")) {
+          const abs = this.toAbsoluteUrl(rawHref, pageUrl);
+          if (abs !== pageUrl) {
+            return {
+              has_pagination: true,
+              type: "url_next",
+              next_url: abs,
+              current_page: currPage,
+              total_pages: totalPages,
+              label: (el.innerText || "Next Page").trim()
+            };
+          }
         }
       }
     }
@@ -45,35 +51,36 @@ window.JobPaginationDetector = {
       const txt = (a.innerText || a.textContent || "").trim();
       if (/^(next|next\s*page|next\s*›|next\s*»|›|»|>>|>)$/i.test(txt)) {
         const rawHref = a.getAttribute("href") || a.href;
-        if (rawHref && !rawHref.startsWith("javascript:") && rawHref !== pageUrl) {
-          return {
-            has_pagination: true,
-            type: "url_next",
-            next_url: this.toAbsoluteUrl(rawHref, pageUrl),
-            current_page: this.detectCurrentPage(doc, pageUrl),
-            total_pages: this.detectTotalPages(doc),
-            label: txt
-          };
+        if (rawHref && !rawHref.startsWith("javascript:")) {
+          const abs = this.toAbsoluteUrl(rawHref, pageUrl);
+          if (abs !== pageUrl) {
+            return {
+              has_pagination: true,
+              type: "url_next",
+              next_url: abs,
+              current_page: currPage,
+              total_pages: totalPages,
+              label: txt
+            };
+          }
         }
       }
     }
 
     // 3. Check for Numbered Page Links (e.g., current is 1, link for 2 exists)
-    const currPage = this.detectCurrentPage(doc, pageUrl);
-    const targetNextPage = currPage + 1;
     for (const a of allLinks) {
       const txt = (a.innerText || a.textContent || "").trim();
       if (txt === String(targetNextPage)) {
         const rawHref = a.getAttribute("href") || a.href;
-        if (rawHref && !rawHref.startsWith("javascript:") && rawHref !== pageUrl) {
-          const parent = a.closest(".pagination, nav, [class*='pagination'], [class*='pager'], ul, ol");
-          if (parent || rawHref.includes("page") || rawHref.includes("p=")) {
+        if (rawHref && !rawHref.startsWith("javascript:")) {
+          const abs = this.toAbsoluteUrl(rawHref, pageUrl);
+          if (abs !== pageUrl) {
             return {
               has_pagination: true,
               type: "url_next",
-              next_url: this.toAbsoluteUrl(rawHref, pageUrl),
+              next_url: abs,
               current_page: currPage,
-              total_pages: this.detectTotalPages(doc),
+              total_pages: totalPages,
               label: `Page ${targetNextPage}`
             };
           }
@@ -81,18 +88,22 @@ window.JobPaginationDetector = {
       }
     }
 
-    // 4. Check for URL Pattern Heuristics (e.g. /page-2/ on eTaxJobs or ?page=2)
+    // 4. Check for URL Pattern Heuristics (e.g. /page-2/ or ?page=2)
+    const nextRegex = new RegExp(`(?:/page-${targetNextPage}/|[?&]p(?:age)?=${targetNextPage}\\b)`, "i");
     for (const a of allLinks) {
       const rawHref = a.getAttribute("href") || a.href || "";
-      if (/(\/page-2\/|[?&]p(age)?=2\b)/i.test(rawHref)) {
-        return {
-          has_pagination: true,
-          type: "url_next",
-          next_url: this.toAbsoluteUrl(rawHref, pageUrl),
-          current_page: 1,
-          total_pages: this.detectTotalPages(doc),
-          label: "Page 2"
-        };
+      if (nextRegex.test(rawHref)) {
+        const abs = this.toAbsoluteUrl(rawHref, pageUrl);
+        if (abs !== pageUrl) {
+          return {
+            has_pagination: true,
+            type: "url_next",
+            next_url: abs,
+            current_page: currPage,
+            total_pages: totalPages,
+            label: `Page ${targetNextPage}`
+          };
+        }
       }
     }
 
@@ -120,8 +131,8 @@ window.JobPaginationDetector = {
       has_pagination: false,
       type: "none",
       next_url: null,
-      current_page: 1,
-      total_pages: 1,
+      current_page: currPage,
+      total_pages: totalPages || 1,
       label: null
     };
   },
@@ -130,31 +141,63 @@ window.JobPaginationDetector = {
     const doc = rootDoc || document;
     const url = pageUrl || (window.location ? window.location.href : "");
 
-    // Check active element in pagination
-    const activeEl = doc.querySelector(".pagination .active, .pagination [aria-current='page'], [class*='current-page'], [class*='active-page'], .pagination strong");
-    if (activeEl) {
-      const num = parseInt(activeEl.innerText.trim(), 10);
-      if (!isNaN(num) && num > 0) return num;
-    }
-    // Check URL
-    const urlMatch = url.match(/page[-/=](\d+)/i) || url.match(/[?&]p(?:age)?=(\d+)/i);
+    // 1. Check URL query/path parameter
+    const urlMatch = url.match(/[?&]p(?:age)?=(\d+)/i) || url.match(/page[-/=](\d+)/i);
     if (urlMatch) {
       const num = parseInt(urlMatch[1], 10);
       if (!isNaN(num) && num > 0) return num;
     }
+
+    // 2. Check "Page X of Y" text in document
+    const bodyText = doc.body ? doc.body.innerText : "";
+    const pageOfMatch = bodyText.match(/Page\s+(\d+)\s+of\s+(\d+)/i);
+    if (pageOfMatch) {
+      const num = parseInt(pageOfMatch[1], 10);
+      if (!isNaN(num) && num > 0) return num;
+    }
+
+    // 3. Check active element in pagination
+    const activeEl = doc.querySelector(
+      ".pagination .active, .pagination [aria-current='page'], [class*='current-page'], [class*='active-page'], .pagination strong, [aria-current='page']"
+    );
+    if (activeEl) {
+      const num = parseInt(activeEl.innerText.trim(), 10);
+      if (!isNaN(num) && num > 0) return num;
+    }
+
     return 1;
   },
 
   detectTotalPages: function (rootDoc) {
     const doc = rootDoc || document;
-    const pageLinks = Array.from(doc.querySelectorAll(".pagination a, [class*='pagination'] a, nav[aria-label*='pagination' i] a"));
+
+    // 1. Check "Page X of Y" text in document
+    const bodyText = doc.body ? doc.body.innerText : "";
+    const pageOfMatch = bodyText.match(/Page\s+\d+\s+of\s+(\d+)/i);
+    if (pageOfMatch) {
+      const total = parseInt(pageOfMatch[1], 10);
+      if (!isNaN(total) && total > 1) return total;
+    }
+
+    // 2. Check links with page parameter
+    const allLinks = Array.from(doc.querySelectorAll("a[href]"));
     let maxPage = 1;
-    pageLinks.forEach(a => {
-      const num = parseInt((a.innerText || "").trim(), 10);
-      if (!isNaN(num) && num > maxPage && num < 1000) {
+    allLinks.forEach(a => {
+      const href = a.getAttribute("href") || a.href || "";
+      const m = href.match(/[?&]p(?:age)?=(\d+)/i) || href.match(/page[-/](\d+)/i);
+      if (m) {
+        const pNum = parseInt(m[1], 10);
+        if (!isNaN(pNum) && pNum > maxPage && pNum < 10000) {
+          maxPage = pNum;
+        }
+      }
+      const txt = (a.innerText || "").trim();
+      const num = parseInt(txt, 10);
+      if (!isNaN(num) && num > maxPage && num < 10000 && txt.length <= 4) {
         maxPage = num;
       }
     });
+
     return maxPage > 1 ? maxPage : null;
   },
 
