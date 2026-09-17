@@ -3,17 +3,26 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2",
+  "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium tracking-tight transition-colors focus:outline-none focus:ring-1 focus:ring-ring select-none",
   {
     variants: {
       variant: {
-        default: "border-transparent bg-blue-600 text-white shadow hover:bg-blue-700",
-        secondary: "border-transparent bg-slate-100 text-slate-900 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-100",
-        destructive: "border-transparent bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 border border-red-200 dark:border-red-800",
-        outline: "text-slate-950 dark:text-slate-50",
-        success: "border-transparent bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800",
-        warning: "border-transparent bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400 border border-amber-200 dark:border-amber-800",
-        purple: "border-transparent bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400 border border-purple-200 dark:border-purple-800",
+        default:
+          "border-neutral-200/80 bg-neutral-100 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200",
+        secondary:
+          "border-transparent bg-neutral-100/90 text-neutral-700 dark:bg-neutral-800/90 dark:text-neutral-300",
+        destructive:
+          "border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-400 dark:border-red-500/30",
+        outline:
+          "border-neutral-200 text-neutral-700 dark:border-neutral-800 dark:text-neutral-300",
+        success:
+          "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 dark:border-emerald-500/30",
+        warning:
+          "border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-400 dark:border-amber-500/30",
+        purple:
+          "border-indigo-500/20 bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 dark:border-indigo-500/30",
+        info:
+          "border-sky-500/20 bg-sky-500/10 text-sky-700 dark:text-sky-400 dark:border-sky-500/30",
       },
     },
     defaultVariants: {
@@ -24,10 +33,28 @@ const badgeVariants = cva(
 
 export interface BadgeProps
   extends React.HTMLAttributes<HTMLDivElement>,
-    VariantProps<typeof badgeVariants> {}
+    VariantProps<typeof badgeVariants> {
+  dot?: "emerald" | "amber" | "rose" | "neutral" | "sky";
+}
 
-function Badge({ className, variant, ...props }: BadgeProps) {
-  return <div className={cn(badgeVariants({ variant }), className)} {...props} />;
+function Badge({ className, variant, dot, children, ...props }: BadgeProps) {
+  return (
+    <div className={cn(badgeVariants({ variant }), className)} {...props}>
+      {dot && (
+        <span
+          className={cn(
+            "h-1.5 w-1.5 rounded-full shrink-0",
+            dot === "emerald" && "bg-emerald-500",
+            dot === "amber" && "bg-amber-500",
+            dot === "rose" && "bg-rose-500",
+            dot === "neutral" && "bg-neutral-500 dark:bg-neutral-400",
+            dot === "sky" && "bg-sky-500"
+          )}
+        />
+      )}
+      {children}
+    </div>
+  );
 }
 
 export { Badge, badgeVariants };

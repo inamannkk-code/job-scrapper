@@ -47,7 +47,6 @@ export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps
     api.getFolders().then(setFolders).catch(() => {});
     api.getCategories().then(setCategories).catch(() => {});
     
-    // Fetch distinct scraped sources with custom alias/name and job counts
     api
       .getFilterSources()
       .then((data) => {
@@ -92,16 +91,16 @@ export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps
     onFilterChange({
       ...filters,
       [key]: value === "ALL" || value === "" ? undefined : value,
-      page: 1, // reset page on filter change
+      page: 1,
     });
   };
 
   const activeStatus = filters.status || "ALL";
 
   return (
-    <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+    <div className="bg-white dark:bg-neutral-900/60 p-3 rounded-lg border border-neutral-200/80 dark:border-neutral-800/80 shadow-xs space-y-3">
       {/* Status Tab Switcher */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 dark:border-slate-800 pb-3">
+      <div className="flex flex-wrap items-center gap-1 border-b border-neutral-100 dark:border-neutral-850 pb-2.5">
         {STATUS_TABS.map((tab) => {
           const isActive =
             activeStatus === tab.value ||
@@ -114,19 +113,19 @@ export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps
               key={tab.value}
               type="button"
               onClick={() => handleChange("status", tab.value)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 cursor-pointer ${
                 isActive
-                  ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm"
-                  : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  ? "bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 shadow-xs"
+                  : "text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 hover:text-neutral-900 dark:hover:text-neutral-100"
               }`}
             >
               <span>{tab.label}</span>
               {count !== undefined && (
                 <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                  className={`px-1 py-0.2 rounded font-mono text-[10px] tabular-nums ${
                     isActive
-                      ? "bg-slate-700 text-slate-100 dark:bg-slate-200 dark:text-slate-800"
-                      : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                      ? "bg-neutral-800 text-neutral-200 dark:bg-neutral-200 dark:text-neutral-800"
+                      : "bg-neutral-100 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400"
                   }`}
                 >
                   {count}
@@ -138,36 +137,34 @@ export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps
       </div>
 
       {/* Main Filter Controls */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2">
         {/* Search Input */}
         <div className="relative lg:col-span-2">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-neutral-400" />
           <Input
             placeholder="Search title, company, skills..."
             value={filters.search || ""}
             onChange={(e) => handleChange("search", e.target.value)}
-            className="pl-9 h-9 text-xs"
+            className="pl-8 h-8 text-xs bg-neutral-50/50 dark:bg-neutral-900/40 border-neutral-200/80 dark:border-neutral-800"
           />
         </div>
 
         {/* Scraped Portal Filter */}
         <div>
-          <div className="relative">
-            <select
-              value={filters.source_id || "ALL"}
-              onChange={(e) =>
-                handleChange("source_id", e.target.value === "ALL" ? "ALL" : Number(e.target.value))
-              }
-              className="w-full h-9 px-3 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md font-medium text-slate-700 dark:text-slate-300 truncate"
-            >
-              <option value="ALL">All Scraped Sources / Portals</option>
-              {sources.map((s) => (
-                <option key={s.source_id} value={s.source_id}>
-                  {s.custom_name || s.name} ({s.job_count})
-                </option>
-              ))}
-            </select>
-          </div>
+          <select
+            value={filters.source_id || "ALL"}
+            onChange={(e) =>
+              handleChange("source_id", e.target.value === "ALL" ? "ALL" : Number(e.target.value))
+            }
+            className="w-full h-8 px-2.5 text-xs bg-neutral-50/50 dark:bg-neutral-900/40 border border-neutral-200/80 dark:border-neutral-800 rounded-md font-medium text-neutral-700 dark:text-neutral-300 truncate"
+          >
+            <option value="ALL">All Portals</option>
+            {sources.map((s) => (
+              <option key={s.source_id} value={s.source_id}>
+                {s.custom_name || s.name} ({s.job_count})
+              </option>
+            ))}
+          </select>
         </div>
 
         {/* Category Filter */}
@@ -175,7 +172,7 @@ export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps
           <select
             value={filters.category_id || "ALL"}
             onChange={(e) => handleChange("category_id", e.target.value)}
-            className="w-full h-9 px-3 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md font-medium text-slate-700 dark:text-slate-300"
+            className="w-full h-8 px-2.5 text-xs bg-neutral-50/50 dark:bg-neutral-900/40 border border-neutral-200/80 dark:border-neutral-800 rounded-md font-medium text-neutral-700 dark:text-neutral-300"
           >
             <option value="ALL">All Categories</option>
             {categories.map((c) => (
@@ -191,7 +188,7 @@ export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps
           <select
             value={filters.remote_type || "ALL"}
             onChange={(e) => handleChange("remote_type", e.target.value)}
-            className="w-full h-9 px-3 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md font-medium text-slate-700 dark:text-slate-300"
+            className="w-full h-8 px-2.5 text-xs bg-neutral-50/50 dark:bg-neutral-900/40 border border-neutral-200/80 dark:border-neutral-800 rounded-md font-medium text-neutral-700 dark:text-neutral-300"
           >
             <option value="ALL">All Arrangements</option>
             <option value="REMOTE">Remote</option>
@@ -202,30 +199,30 @@ export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps
 
         {/* Minimum Salary Input */}
         <div className="relative">
-          <DollarSign className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+          <DollarSign className="absolute left-2 top-2 h-3.5 w-3.5 text-neutral-400" />
           <Input
             type="number"
             placeholder="Min Salary ($)"
             value={filters.min_salary || ""}
             onChange={(e) => handleChange("min_salary", e.target.value)}
-            className="pl-7 h-9 text-xs"
+            className="pl-6 h-8 text-xs bg-neutral-50/50 dark:bg-neutral-900/40 border-neutral-200/80 dark:border-neutral-800"
           />
         </div>
       </div>
 
       {/* Secondary Row: Folders and Reset */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
         <div className="flex items-center gap-2">
-          <span className="text-slate-500 font-medium">Filter by Folder:</span>
+          <span className="text-neutral-500 font-medium text-[11px]">Folder:</span>
           <select
             value={filters.folder_id || "ALL"}
             onChange={(e) => handleChange("folder_id", e.target.value)}
-            className="h-8 px-2.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md font-medium"
+            className="h-7 px-2 text-xs bg-neutral-50/50 dark:bg-neutral-900/40 border border-neutral-200/80 dark:border-neutral-800 rounded-md font-medium text-neutral-700 dark:text-neutral-300"
           >
             <option value="ALL">All Folders</option>
             {folders.map((f) => (
               <option key={f.id} value={f.id}>
-                📁 {f.name} ({f.job_count || 0})
+                {f.name} ({f.job_count || 0})
               </option>
             ))}
           </select>
@@ -235,10 +232,10 @@ export function JobFilters({ filters, onFilterChange, onReset }: JobFiltersProps
           variant="ghost"
           size="sm"
           onClick={onReset}
-          className="h-8 text-xs gap-1.5 text-slate-500 hover:text-slate-900 dark:hover:text-white"
+          className="h-7 text-[11px] gap-1 text-neutral-500 hover:text-neutral-900 dark:hover:text-white"
         >
-          <RotateCcw className="h-3.5 w-3.5" />
-          Reset All Filters
+          <RotateCcw className="h-3 w-3" />
+          <span>Reset Filters</span>
         </Button>
       </div>
     </div>

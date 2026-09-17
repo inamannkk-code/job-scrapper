@@ -52,6 +52,7 @@ class Settings(BaseSettings):
 
     # Optional AI Fallback & Enrichment Layer (OpenRouter, Gemini & OpenAI)
     AI_PROVIDER: str = "openrouter"  # "openrouter", "gemini" or "openai"
+    OPENROUTER_API_KEY: Optional[str] = None
     OPENROUTER_MODEL: str = "openrouter/free"
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_MODEL: str = "gemini-1.5-flash"

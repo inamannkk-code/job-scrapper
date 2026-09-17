@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   Key,
-  Sparkles,
+  Cpu,
   ShieldCheck,
   CheckCircle2,
   XCircle,
@@ -208,18 +208,18 @@ export default function SettingsPage() {
 
       <form onSubmit={handleSave} className="space-y-6">
         {/* Master AI Fallback Card */}
-        <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
+        <Card className="border-neutral-200/80 dark:border-neutral-800 shadow-xs">
           <CardHeader className="pb-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
-                  <Sparkles className="h-5 w-5" />
+                <div className="p-2 rounded-md bg-neutral-100 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200">
+                  <Cpu className="h-4 w-4" />
                 </div>
                 <div>
-                  <CardTitle className="text-base font-semibold">
+                  <CardTitle className="text-sm font-semibold">
                     Autonomous AI Fallback Engine
                   </CardTitle>
-                  <CardDescription className="text-xs">
+                  <CardDescription className="text-xs text-neutral-500">
                     Deterministic code-first parsing is always prioritized. AI is only triggered for non-standard, ambiguous layouts.
                   </CardDescription>
                 </div>
@@ -233,8 +233,8 @@ export default function SettingsPage() {
                   onChange={(e) => setSettings({ ...settings, ai_enabled: e.target.checked })}
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
-                <span className="ml-3 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <div className="w-10 h-5 bg-neutral-200 peer-focus:outline-none rounded-full peer dark:bg-neutral-800 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-neutral-900 dark:peer-checked:bg-neutral-100 dark:peer-checked:after:bg-neutral-900"></div>
+                <span className="ml-2.5 text-xs font-medium text-neutral-700 dark:text-neutral-300">
                   {settings.ai_enabled ? "Enabled" : "Disabled"}
                 </span>
               </label>
@@ -387,15 +387,15 @@ export default function SettingsPage() {
         </Card>
 
         {/* Cost & Guardrails */}
-        <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
+        <Card className="border-neutral-200/80 dark:border-neutral-800 shadow-xs">
           <CardHeader className="pb-3">
             <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">
-                <DollarSign className="h-5 w-5" />
+              <div className="p-2 rounded-md bg-neutral-100 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200">
+                <DollarSign className="h-4 w-4" />
               </div>
               <div>
-                <CardTitle className="text-base font-semibold">Monthly Spending Limit & Guardrails</CardTitle>
-                <CardDescription className="text-xs">
+                <CardTitle className="text-sm font-semibold">Monthly Spending Limit & Guardrails</CardTitle>
+                <CardDescription className="text-xs text-neutral-500">
                   Automated circuit breaker to ensure AI fallback requests never exceed budget.
                 </CardDescription>
               </div>
@@ -404,11 +404,11 @@ export default function SettingsPage() {
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1.5">
                   Monthly Cap (USD)
                 </label>
                 <div className="relative">
-                  <span className="absolute left-3 top-2 text-slate-400 text-xs font-semibold">$</span>
+                  <span className="absolute left-3 top-2 text-neutral-400 text-xs font-semibold">$</span>
                   <Input
                     type="number"
                     min="1"
@@ -427,14 +427,14 @@ export default function SettingsPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-neutral-700 dark:text-neutral-300 mb-1.5">
                   Current Month Estimated Spend
                 </label>
-                <div className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">
+                <div className="h-9 px-3 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/60 flex items-center justify-between text-xs">
+                  <span className="font-semibold text-neutral-700 dark:text-neutral-300">
                     ${settings.current_month_spend_usd.toFixed(2)} / ${settings.monthly_spend_limit_usd.toFixed(2)}
                   </span>
-                  <Badge variant="outline" className="text-[10px]">
+                  <Badge variant="outline" className="text-[10px] font-mono">
                     {((settings.current_month_spend_usd / (settings.monthly_spend_limit_usd || 1)) * 100).toFixed(0)}% Used
                   </Badge>
                 </div>
@@ -444,15 +444,15 @@ export default function SettingsPage() {
         </Card>
 
         {/* Timezone & Localization Preferences */}
-        <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
+        <Card className="border-neutral-200/80 dark:border-neutral-800 shadow-xs">
           <CardHeader className="pb-3">
             <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
-                <Clock className="h-5 w-5" />
+              <div className="p-2 rounded-md bg-neutral-100 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200">
+                <Clock className="h-4 w-4" />
               </div>
               <div>
-                <CardTitle className="text-base font-semibold">Timezone & Timestamp Synchronization</CardTitle>
-                <CardDescription className="text-xs">
+                <CardTitle className="text-sm font-semibold">Timezone & Timestamp Synchronization</CardTitle>
+                <CardDescription className="text-xs text-neutral-500">
                   Set the global display timezone used for all scraping execution logs, live monitors, and export timestamps.
                 </CardDescription>
               </div>

@@ -22,38 +22,44 @@ export function StatCard({
   trend,
   trendPositive = true,
   className,
-  iconColor = "text-blue-600",
-  iconBg = "bg-blue-50 dark:bg-blue-950/50",
 }: StatCardProps) {
   return (
-    <Card className={cn("overflow-hidden border border-slate-200/80 dark:border-slate-800 shadow-sm", className)}>
-      <CardContent className="p-6">
-        <div className="flex items-center justify-between">
-          <div className="space-y-1">
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">{title}</p>
-            <p className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{value}</p>
-          </div>
-          <div className={cn("h-12 w-12 rounded-xl flex items-center justify-center shadow-inner", iconBg)}>
-            <Icon className={cn("h-6 w-6", iconColor)} />
-          </div>
+    <Card
+      className={cn(
+        "rounded-lg border border-neutral-200/80 dark:border-neutral-800/80 bg-white dark:bg-neutral-900/60 shadow-xs hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors",
+        className
+      )}
+    >
+      <CardContent className="p-4">
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 tracking-tight">
+            {title}
+          </span>
+          <Icon className="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
         </div>
 
-        {(description || trend) && (
-          <div className="mt-4 flex items-center gap-2 text-xs">
-            {trend && (
-              <span
-                className={cn(
-                  "font-semibold px-1.5 py-0.5 rounded",
-                  trendPositive
-                    ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400"
-                    : "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-400"
-                )}
-              >
-                {trend}
-              </span>
-            )}
-            {description && <span className="text-slate-500">{description}</span>}
-          </div>
+        <div className="flex items-baseline justify-between">
+          <p className="text-2xl font-semibold tracking-tight tabular-nums text-neutral-900 dark:text-neutral-100">
+            {value}
+          </p>
+          {trend && (
+            <span
+              className={cn(
+                "text-[10px] font-mono px-1.5 py-0.5 rounded border",
+                trendPositive
+                  ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                  : "border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-400"
+              )}
+            >
+              {trend}
+            </span>
+          )}
+        </div>
+
+        {description && (
+          <p className="mt-1.5 text-[11px] text-neutral-500 dark:text-neutral-400 truncate">
+            {description}
+          </p>
         )}
       </CardContent>
     </Card>

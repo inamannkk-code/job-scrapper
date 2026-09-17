@@ -88,11 +88,11 @@ export default function JobsPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-            <Briefcase className="h-6 w-6 text-blue-600" />
-            Canonical Jobs Database
+          <h2 className="text-xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+            <Briefcase className="h-5 w-5 text-neutral-800 dark:text-neutral-200" />
+            Job Records
           </h2>
-          <p className="text-sm text-slate-500 mt-0.5">
+          <p className="text-xs text-neutral-500 mt-0.5">
             Full-text searchable, deduplicated repository with multi-source tracking and status lifecycle.
           </p>
         </div>
@@ -109,7 +109,7 @@ export default function JobsPage() {
             Refresh
           </Button>
           <Link href="/scrape-new">
-            <Button size="sm" className="gap-1.5 text-xs h-9 bg-blue-600 hover:bg-blue-700">
+            <Button size="sm" className="gap-1.5 text-xs h-9">
               <PlusCircle className="h-4 w-4" />
               Scrape New
             </Button>

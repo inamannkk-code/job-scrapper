@@ -10,7 +10,6 @@ import {
   DollarSign,
   ChevronLeft,
   ChevronRight,
-  Sparkles,
   Globe,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -59,39 +58,40 @@ export function JobTable({
   const isAllSelected = jobs.length > 0 && selectedIds.length === jobs.length;
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 shadow-sm overflow-hidden">
+    <div className="space-y-3">
+      <div className="rounded-lg border border-neutral-200/80 bg-white dark:border-neutral-800/80 dark:bg-neutral-900/60 shadow-xs overflow-hidden">
         <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-12 px-4 text-center">
+          <TableHeader className="bg-neutral-50/60 dark:bg-neutral-900/40">
+            <TableRow className="border-b border-neutral-200/80 dark:border-neutral-800">
+              <TableHead className="w-10 px-3 text-center">
                 <input
                   type="checkbox"
                   checked={isAllSelected}
                   onChange={(e) => onSelectAll(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  className="rounded border-neutral-300 dark:border-neutral-700 text-neutral-900 focus:ring-1 focus:ring-neutral-400 cursor-pointer"
                 />
               </TableHead>
-              <TableHead className="w-10"></TableHead>
-              <TableHead>Job Title & Company</TableHead>
-              <TableHead>Scraped From</TableHead>
-              <TableHead>Location & Type</TableHead>
-              <TableHead>Salary</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="text-right">Apply Link</TableHead>
+              <TableHead className="w-8 px-1"></TableHead>
+              <TableHead className="text-[11px] font-medium h-9 text-neutral-500">Position & Company</TableHead>
+              <TableHead className="text-[11px] font-medium h-9 text-neutral-500">Source</TableHead>
+              <TableHead className="text-[11px] font-medium h-9 text-neutral-500">Location</TableHead>
+              <TableHead className="text-[11px] font-medium h-9 text-neutral-500">Compensation</TableHead>
+              <TableHead className="text-[11px] font-medium h-9 text-neutral-500">Status</TableHead>
+              <TableHead className="text-[11px] font-medium h-9 text-neutral-500 text-right pr-4">Action</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {jobs.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={8} className="h-32 text-center text-slate-500">
-                  No jobs found matching the selected criteria.
+                <TableCell colSpan={8} className="h-28 text-center text-neutral-400 text-xs">
+                  No positions match the selected filters.
                 </TableCell>
               </TableRow>
             ) : (
               jobs.map((job) => {
                 const isSelected = selectedIds.includes(job.id);
-                const hiringCompany = job.hiring_company || job.company;
+                const hiringCompany = job.hiring_company || job.company || "Company";
+                const companyInitial = hiringCompany.charAt(0).toUpperCase();
                 const sourceName =
                   job.source_name ||
                   job.source_name_cached ||
@@ -108,33 +108,33 @@ export function JobTable({
                     key={job.id}
                     data-state={isSelected ? "selected" : undefined}
                     onClick={() => router.push(`/jobs/${job.id}`)}
-                    className="cursor-pointer transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/60 group"
+                    className="cursor-pointer transition-colors border-b border-neutral-100 dark:border-neutral-850 hover:bg-neutral-50/70 dark:hover:bg-neutral-900/40 group h-11"
                   >
                     {/* Checkbox with stopPropagation */}
                     <TableCell
-                      className="px-4 text-center"
+                      className="px-3 text-center"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <input
                         type="checkbox"
                         checked={isSelected}
                         onChange={() => onToggleSelect(job.id)}
-                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        className="rounded border-neutral-300 dark:border-neutral-700 text-neutral-900 focus:ring-1 focus:ring-neutral-400 cursor-pointer"
                       />
                     </TableCell>
 
                     {/* Favorite Star with stopPropagation */}
                     <TableCell
-                      className="px-2"
+                      className="px-1"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <button
                         type="button"
                         onClick={() => onToggleFavorite(job)}
-                        className="text-slate-300 hover:text-amber-500 transition-colors"
+                        className="text-neutral-300 hover:text-amber-500 transition-colors cursor-pointer"
                       >
                         <Star
-                          className={`h-4 w-4 ${
+                          className={`h-3.5 w-3.5 ${
                             job.status === "FAVORITE" || (job.status as any) === "SHORTLISTED"
                               ? "fill-amber-400 text-amber-400"
                               : ""
@@ -143,34 +143,45 @@ export function JobTable({
                       </button>
                     </TableCell>
 
-                    {/* Job Title & Company */}
-                    <TableCell>
-                      <div className="space-y-0.5">
-                        <div className="font-semibold text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 text-sm flex items-center gap-1.5 transition-colors">
-                          <span className="line-clamp-1">{job.title}</span>
-                          {job.is_ai_enriched && (
-                            <Sparkles className="h-3 w-3 text-amber-500 shrink-0" />
-                          )}
+                    {/* Job Title & Company Monogram */}
+                    <TableCell className="py-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="h-6 w-6 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 flex items-center justify-center font-mono text-[10px] font-semibold shrink-0 border border-neutral-200/60 dark:border-neutral-700/60">
+                          {companyInitial}
                         </div>
-                        <div className="flex items-center gap-2 text-xs text-slate-500">
-                          <span className="font-medium flex items-center gap-1 text-slate-600 dark:text-slate-400">
-                            <Building2 className="h-3 w-3 text-slate-400" />
-                            {hiringCompany}
-                          </span>
-                          {job.experience_level && job.experience_level !== "UNKNOWN" && (
-                            <>
-                              <span>•</span>
-                              <span className="capitalize">{job.experience_level.toLowerCase()}</span>
-                            </>
-                          )}
+                        <div className="space-y-0.5 overflow-hidden">
+                          <div className="font-medium text-xs text-neutral-900 dark:text-neutral-100 group-hover:text-neutral-950 dark:group-hover:text-white flex items-center gap-1.5 transition-colors">
+                            <span className="truncate max-w-[280px]">{job.title}</span>
+                            {job.is_ai_enriched && (
+                              <span className="text-[9px] font-mono px-1 py-0.2 rounded border border-neutral-200 dark:border-neutral-800 text-neutral-500 dark:text-neutral-400 shrink-0">
+                                ENRICHED
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[11px] text-neutral-500">
+                            <span className="truncate max-w-[140px] text-neutral-600 dark:text-neutral-400">
+                              {hiringCompany}
+                            </span>
+                            {job.experience_level && job.experience_level !== "UNKNOWN" && (
+                              <>
+                                <span>•</span>
+                                <span className="capitalize">{job.experience_level.toLowerCase()}</span>
+                              </>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </TableCell>
 
                     {/* Scraped From Distinct Badge */}
                     <TableCell
+                      className="py-2"
                       onClick={(e) => {
-                        const targetSourceId = job.source_id || (job.job_sources && job.job_sources.length > 0 ? job.job_sources[0].source_id : undefined);
+                        const targetSourceId =
+                          job.source_id ||
+                          (job.job_sources && job.job_sources.length > 0
+                            ? job.job_sources[0].source_id
+                            : undefined);
                         if (targetSourceId && onSourceClick) {
                           e.stopPropagation();
                           onSourceClick(targetSourceId);
@@ -178,80 +189,85 @@ export function JobTable({
                       }}
                     >
                       <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800 whitespace-nowrap ${
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border border-neutral-200/80 bg-neutral-50 text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400 whitespace-nowrap ${
                           (job.source_id || (job.job_sources && job.job_sources.length > 0)) && onSourceClick
-                            ? "hover:bg-indigo-100 hover:border-indigo-300 dark:hover:bg-indigo-900 cursor-pointer transition-all"
+                            ? "hover:border-neutral-400 cursor-pointer transition-all"
                             : ""
                         }`}
                         title={
                           (job.source_id || (job.job_sources && job.job_sources.length > 0)) && onSourceClick
-                            ? `Click to filter jobs by ${sourceName}`
+                            ? `Filter jobs from ${sourceName}`
                             : undefined
                         }
                       >
-                        <Globe className="w-3 h-3" />
-                        {sourceName}
+                        <Globe className="w-2.5 h-2.5 opacity-60" />
+                        <span className="truncate max-w-[110px]">{sourceName}</span>
                       </span>
                     </TableCell>
 
-                    {/* Location & Type */}
-                    <TableCell>
-                      <div className="space-y-1 text-xs">
-                        <div className="flex items-center gap-1 text-slate-600 dark:text-slate-300">
-                          <MapPin className="h-3 w-3 text-slate-400 shrink-0" />
-                          <span className="truncate max-w-[130px]">{job.location || "Remote"}</span>
+                    {/* Location & Arrangement */}
+                    <TableCell className="py-2">
+                      <div className="space-y-0.5 text-[11px]">
+                        <div className="flex items-center gap-1 text-neutral-600 dark:text-neutral-400 truncate max-w-[120px]">
+                          <MapPin className="h-3 w-3 opacity-60 shrink-0" />
+                          <span className="truncate">{job.location || "Remote"}</span>
                         </div>
-                        <Badge variant="secondary" className="text-[10px] py-0 px-1.5 font-normal">
-                          {job.remote_type}
-                        </Badge>
+                        <div className="flex items-center gap-1 text-[10px] text-neutral-500 font-mono">
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              job.remote_type === "REMOTE"
+                                ? "bg-sky-500"
+                                : job.remote_type === "HYBRID"
+                                ? "bg-indigo-500"
+                                : "bg-neutral-400"
+                            }`}
+                          />
+                          <span>{job.remote_type.toLowerCase()}</span>
+                        </div>
                       </div>
                     </TableCell>
 
                     {/* Salary */}
-                    <TableCell>
-                      <div className="text-xs">
-                        {job.salary_min || job.salary_max ? (
-                          <div className="font-semibold text-emerald-700 dark:text-emerald-400 font-mono">
-                            {formatSalary(job.salary_min, job.salary_max, job.salary_currency, job.salary_raw)}
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 italic text-[11px]">
-                            {job.salary_raw || "Not Disclosed"}
-                          </span>
-                        )}
-                      </div>
+                    <TableCell className="py-2 font-mono text-xs tabular-nums text-neutral-800 dark:text-neutral-200">
+                      {job.salary_min || job.salary_max ? (
+                        formatSalary(job.salary_min, job.salary_max, job.salary_currency, job.salary_raw)
+                      ) : (
+                        <span className="text-neutral-400 italic text-[11px]">
+                          {job.salary_raw || "Not Disclosed"}
+                        </span>
+                      )}
                     </TableCell>
 
-                    {/* Status Lifecycle Dropdown with stopPropagation */}
-                    <TableCell onClick={(e) => e.stopPropagation()}>
+                    {/* Status Dropdown */}
+                    <TableCell className="py-2" onClick={(e) => e.stopPropagation()}>
                       <select
                         value={job.status}
                         onChange={(e) => onStatusChange && onStatusChange(job.id, e.target.value as JobStatus)}
-                        className="text-xs font-semibold rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 py-1 px-2 focus:ring-1 focus:ring-blue-500"
+                        className="text-[11px] font-medium rounded border border-neutral-200/80 dark:border-neutral-800 bg-neutral-50/60 dark:bg-neutral-900/60 py-0.5 px-1.5 text-neutral-700 dark:text-neutral-300 focus:ring-1 focus:ring-neutral-400 cursor-pointer"
                       >
-                        <option value="INBOX">● Inbox</option>
-                        <option value="SHORTLISTED">★ Shortlisted</option>
-                        <option value="IN_REVIEW">⏱ In Review</option>
-                        <option value="APPLIED">✓ Applied</option>
-                        <option value="ARCHIVED">☵ Archived</option>
-                        <option value="NOT_RELEVANT">✕ Not Relevant</option>
-                        <option value="TRASH">🗑 Trash</option>
-                        {/* Legacy support */}
-                        <option value="UNVIEWED">● Unviewed</option>
-                        <option value="VIEWED">● Viewed</option>
-                        <option value="FAVORITE">★ Favorite</option>
+                        <option value="INBOX">Inbox</option>
+                        <option value="SHORTLISTED">Shortlisted</option>
+                        <option value="IN_REVIEW">In Review</option>
+                        <option value="APPLIED">Applied</option>
+                        <option value="ARCHIVED">Archived</option>
+                        <option value="NOT_RELEVANT">Not Relevant</option>
+                        <option value="TRASH">Trash</option>
+                        <option value="UNVIEWED">Unviewed</option>
+                        <option value="VIEWED">Viewed</option>
+                        <option value="FAVORITE">Favorite</option>
                       </select>
                     </TableCell>
 
-                    {/* Apply Link with stopPropagation */}
-                    <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+                    {/* Apply Link */}
+                    <TableCell className="text-right py-2 pr-4" onClick={(e) => e.stopPropagation()}>
                       <a
                         href={job.apply_url?.startsWith("http") ? job.apply_url : `https://${job.apply_url}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap"
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-800 dark:text-neutral-200 bg-neutral-100 hover:bg-neutral-200/80 dark:bg-neutral-800 dark:hover:bg-neutral-700/80 px-2 py-1 rounded transition-colors whitespace-nowrap"
                       >
-                        Apply <ExternalLink className="h-3 w-3" />
+                        <span>Apply</span>
+                        <ExternalLink className="h-2.5 w-2.5 opacity-60" />
                       </a>
                     </TableCell>
                   </TableRow>

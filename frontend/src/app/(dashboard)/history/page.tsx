@@ -44,11 +44,11 @@ export default function HistoryPage() {
     <div className="space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-            <History className="h-6 w-6 text-blue-600" />
-            Scraper Execution Audit Logs
+          <h2 className="text-xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+            <History className="h-5 w-5 text-neutral-800 dark:text-neutral-200" />
+            Execution Audit Logs
           </h2>
-          <p className="text-sm text-slate-500 mt-0.5">
+          <p className="text-xs text-neutral-500 mt-0.5">
             Complete trace of background extraction runs, matched counts, new canonical records, and rate limits.
           </p>
         </div>
@@ -65,7 +65,7 @@ export default function HistoryPage() {
         </Button>
       </div>
 
-      <Card className="border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+      <Card className="border-neutral-200/80 dark:border-neutral-800 shadow-xs overflow-hidden">
         <Table>
           <TableHeader>
             <TableRow>

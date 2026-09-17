@@ -79,36 +79,36 @@ export default function FoldersPage() {
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
       <div>
-        <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-          <FolderTree className="h-6 w-6 text-blue-600" />
-          Job Organization Folders
+        <h2 className="text-xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+          <FolderTree className="h-5 w-5 text-neutral-800 dark:text-neutral-200" />
+          Job Folders
         </h2>
-        <p className="text-sm text-slate-500 mt-0.5">
+        <p className="text-xs text-neutral-500 mt-0.5">
           Group, bookmark, and export positions organized by custom folders.
         </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {/* Create Folder Form */}
-        <Card className="border-slate-200 dark:border-slate-800 shadow-sm md:col-span-1 h-fit">
+        <Card className="border-neutral-200/80 dark:border-neutral-800 shadow-xs md:col-span-1 h-fit">
           <CardHeader>
-            <CardTitle className="text-base font-bold">Create New Folder</CardTitle>
+            <CardTitle className="text-sm font-semibold">Create New Folder</CardTitle>
             <CardDescription className="text-xs">Add a custom folder for bookmarking</CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleCreate} className="space-y-4 text-xs">
               <div className="space-y-1">
-                <label className="font-semibold text-slate-700 dark:text-slate-300">Folder Name</label>
+                <label className="font-medium text-neutral-700 dark:text-neutral-300">Folder Name</label>
                 <Input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. ⭐ Priority Tax Roles 2026"
+                  placeholder="e.g. ⭐ Priority Roles 2026"
                   required
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="font-semibold text-slate-700 dark:text-slate-300">Badge Color</label>
+                <label className="font-medium text-neutral-700 dark:text-neutral-300">Badge Color</label>
                 <div className="flex items-center gap-2">
                   <input
                     type="color"
@@ -121,7 +121,7 @@ export default function FoldersPage() {
               </div>
 
               <div className="space-y-1">
-                <label className="font-semibold text-slate-700 dark:text-slate-300">Description (Optional)</label>
+                <label className="font-medium text-neutral-700 dark:text-neutral-300">Description (Optional)</label>
                 <Input
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
@@ -129,7 +129,7 @@ export default function FoldersPage() {
                 />
               </div>
 
-              <Button type="submit" disabled={loading} className="w-full gap-2 bg-blue-600 hover:bg-blue-700 text-white mt-2">
+              <Button type="submit" disabled={loading} className="w-full gap-2 mt-2">
                 <Plus className="h-4 w-4" />
                 {loading ? "Creating..." : "Create Folder"}
               </Button>
@@ -145,13 +145,13 @@ export default function FoldersPage() {
               return (
                 <Card
                   key={folder.id}
-                  className="border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden flex flex-col justify-between"
+                  className="border-neutral-200/80 dark:border-neutral-800 shadow-xs relative overflow-hidden flex flex-col justify-between"
                 >
                   <div
-                    className="absolute top-0 left-0 right-0 h-1.5"
-                    style={{ backgroundColor: folder.color || "#3B82F6" }}
+                    className="absolute top-0 left-0 right-0 h-1"
+                    style={{ backgroundColor: folder.color || "#171717" }}
                   />
-                  <CardHeader className="pb-3 pt-5">
+                  <CardHeader className="pb-3 pt-4">
                     <div className="flex items-start justify-between gap-2">
                       {isEditing ? (
                         <div className="flex items-center gap-1.5 w-full">
@@ -164,7 +164,7 @@ export default function FoldersPage() {
                           <Button
                             size="sm"
                             onClick={() => saveRename(folder.id)}
-                            className="h-8 w-8 p-0 bg-emerald-600 hover:bg-emerald-700 text-white"
+                            className="h-8 w-8 p-0"
                           >
                             <Check className="h-4 w-4" />
                           </Button>
@@ -179,11 +179,11 @@ export default function FoldersPage() {
                         </div>
                       ) : (
                         <div className="space-y-1">
-                          <CardTitle className="text-base font-bold flex items-center gap-2">
+                          <CardTitle className="text-sm font-semibold flex items-center gap-2">
                             <span>{folder.name}</span>
                           </CardTitle>
                           {folder.description && (
-                            <p className="text-xs text-slate-500 line-clamp-2">
+                            <p className="text-xs text-neutral-500 line-clamp-2">
                               {folder.description}
                             </p>
                           )}
@@ -194,14 +194,14 @@ export default function FoldersPage() {
                         <div className="flex items-center gap-1">
                           <button
                             onClick={() => startEditing(folder)}
-                            className="text-slate-400 hover:text-blue-600 p-1 rounded"
+                            className="text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 p-1 rounded"
                             title="Rename folder"
                           >
                             <Edit3 className="h-3.5 w-3.5" />
                           </button>
                           <button
                             onClick={() => handleDelete(folder.id)}
-                            className="text-slate-400 hover:text-red-600 p-1 rounded"
+                            className="text-neutral-400 hover:text-rose-600 p-1 rounded"
                             title="Delete folder"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -211,13 +211,13 @@ export default function FoldersPage() {
                     </div>
                   </CardHeader>
                   <CardContent className="pt-0 flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium">
-                      <Briefcase className="h-3.5 w-3.5 text-slate-400" />
-                      <span>{folder.job_count || 0} jobs</span>
+                    <div className="flex items-center gap-1.5 text-xs text-neutral-500 font-medium">
+                      <Briefcase className="h-3.5 w-3.5 text-neutral-400" />
+                      <span className="font-mono">{folder.job_count || 0} jobs</span>
                     </div>
 
                     <Link href={`/folders/${folder.id}`}>
-                      <Button variant="outline" size="sm" className="text-xs h-8 gap-1 hover:bg-blue-50 hover:text-blue-600">
+                      <Button variant="outline" size="sm" className="text-xs h-7 gap-1">
                         View Jobs <ArrowRight className="h-3.5 w-3.5" />
                       </Button>
                     </Link>

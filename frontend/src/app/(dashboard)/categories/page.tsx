@@ -68,11 +68,11 @@ export default function CategoriesPage() {
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
       <div>
-        <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-          <Layers className="h-6 w-6 text-blue-600" />
-          Hierarchical Job Categories
+        <h2 className="text-xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+          <Layers className="h-5 w-5 text-neutral-800 dark:text-neutral-200" />
+          Job Categories
         </h2>
-        <p className="text-sm text-slate-500 mt-0.5">
+        <p className="text-xs text-neutral-500 mt-0.5">
           Organize positions into primary sectors and specialized subcategories (e.g. Engineering -&gt; Backend, Tax -&gt; Corporate Tax).
         </p>
       </div>
@@ -81,9 +81,9 @@ export default function CategoriesPage() {
         {/* Create Forms */}
         <div className="space-y-6 md:col-span-1">
           {/* Create Category */}
-          <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
+          <Card className="border-neutral-200/80 dark:border-neutral-800 shadow-xs">
             <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-bold">Add Primary Category</CardTitle>
+              <CardTitle className="text-sm font-semibold">Add Primary Category</CardTitle>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleCreateCategory} className="space-y-3">
@@ -94,7 +94,7 @@ export default function CategoriesPage() {
                   className="text-xs h-9"
                   required
                 />
-                <Button type="submit" size="sm" className="w-full gap-1.5 bg-blue-600 hover:bg-blue-700 text-xs">
+                <Button type="submit" size="sm" className="w-full gap-1.5 text-xs">
                   <Plus className="h-3.5 w-3.5" /> Create Category
                 </Button>
               </form>
@@ -102,16 +102,16 @@ export default function CategoriesPage() {
           </Card>
 
           {/* Create Subcategory */}
-          <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
+          <Card className="border-neutral-200/80 dark:border-neutral-800 shadow-xs">
             <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-bold">Add Subcategory</CardTitle>
+              <CardTitle className="text-sm font-semibold">Add Subcategory</CardTitle>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleCreateSubcategory} className="space-y-3">
                 <select
                   value={selectedCatId || ""}
                   onChange={(e) => setSelectedCatId(Number(e.target.value))}
-                  className="w-full h-9 px-3 text-xs bg-slate-50 dark:bg-slate-800 border rounded-md"
+                  className="w-full h-9 px-3 text-xs bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-md"
                   required
                 >
                   <option value="">Select Parent Category</option>
@@ -144,22 +144,22 @@ export default function CategoriesPage() {
 
         {/* Categories Hierarchy Display */}
         <div className="md:col-span-2 space-y-4">
-          <h3 className="text-sm font-bold uppercase tracking-wider text-slate-400">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
             Active Category Tree ({categories.length})
           </h3>
 
           {categories.length === 0 ? (
-            <Card className="p-8 text-center text-slate-400 text-xs">
+            <Card className="p-8 text-center text-neutral-500 text-xs border-neutral-200/80 dark:border-neutral-800 shadow-xs">
               No categories defined. Create a category to start organizing.
             </Card>
           ) : (
             <div className="space-y-3">
               {categories.map((cat) => (
-                <Card key={cat.id} className="border-slate-200 dark:border-slate-800 shadow-sm p-4">
+                <Card key={cat.id} className="border-neutral-200/80 dark:border-neutral-800 shadow-xs p-4">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-sm text-slate-900 dark:text-white">{cat.name}</span>
-                      <Badge variant="secondary" className="text-[10px]">
+                      <span className="font-semibold text-sm text-neutral-900 dark:text-white">{cat.name}</span>
+                      <Badge variant="secondary" className="text-[10px] font-mono">
                         {cat.subcategories?.length || 0} subcategories
                       </Badge>
                     </div>
@@ -168,18 +168,18 @@ export default function CategoriesPage() {
                       variant="ghost"
                       size="sm"
                       onClick={() => handleDeleteCategory(cat.id)}
-                      className="h-7 w-7 p-0 text-slate-400 hover:text-red-600"
+                      className="h-7 w-7 p-0 text-neutral-400 hover:text-rose-600"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </div>
 
                   {cat.subcategories && cat.subcategories.length > 0 && (
-                    <div className="mt-3 pl-3 border-l-2 border-slate-200 dark:border-slate-700 flex flex-wrap gap-1.5">
+                    <div className="mt-3 pl-3 border-l-2 border-neutral-200 dark:border-neutral-700 flex flex-wrap gap-1.5">
                       {cat.subcategories.map((sub) => (
                         <span
                           key={sub.id}
-                          className="px-2 py-0.5 rounded text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium"
+                          className="px-2 py-0.5 rounded text-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 font-mono text-[11px]"
                         >
                           {sub.name}
                         </span>

@@ -11,8 +11,6 @@ import {
   Calendar,
   ExternalLink,
   Star,
-  Trash2,
-  Sparkles,
   Layers,
   FolderTree,
   Tag as TagIcon,
@@ -61,35 +59,35 @@ function getSectionMeta(title: string) {
   if (t.includes("responsibilit") || t.includes("what you") || t.includes("duties") || t.includes("tasks")) {
     return {
       icon: ListChecks,
-      badgeColor: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800",
-      bulletColor: "bg-emerald-500",
+      badgeColor: "border-neutral-200/80 bg-neutral-100/80 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-800/80 dark:text-neutral-200",
+      bulletColor: "bg-neutral-600 dark:bg-neutral-400",
     };
   }
   if (t.includes("qualification") || t.includes("requirement") || t.includes("skill") || t.includes("who you are")) {
     return {
       icon: Award,
-      badgeColor: "bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800",
-      bulletColor: "bg-purple-500",
+      badgeColor: "border-neutral-200/80 bg-neutral-100/80 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-800/80 dark:text-neutral-200",
+      bulletColor: "bg-neutral-600 dark:bg-neutral-400",
     };
   }
   if (t.includes("benefit") || t.includes("compensation") || t.includes("perk") || t.includes("offer") || t.includes("salary")) {
     return {
       icon: Gift,
-      badgeColor: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800",
-      bulletColor: "bg-amber-500",
+      badgeColor: "border-neutral-200/80 bg-neutral-100/80 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-800/80 dark:text-neutral-200",
+      bulletColor: "bg-neutral-600 dark:bg-neutral-400",
     };
   }
   if (t.includes("detail") || t.includes("schedule") || t.includes("hour") || t.includes("condition") || t.includes("location")) {
     return {
       icon: Calendar,
-      badgeColor: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800",
-      bulletColor: "bg-sky-500",
+      badgeColor: "border-neutral-200/80 bg-neutral-100/80 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-800/80 dark:text-neutral-200",
+      bulletColor: "bg-neutral-600 dark:bg-neutral-400",
     };
   }
   return {
     icon: Building2,
-    badgeColor: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800",
-    bulletColor: "bg-blue-500",
+    badgeColor: "border-neutral-200/80 bg-neutral-100/80 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-800/80 dark:text-neutral-200",
+    bulletColor: "bg-neutral-600 dark:bg-neutral-400",
   };
 }
 
@@ -214,130 +212,137 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   };
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto">
+    <div className="space-y-5 max-w-6xl mx-auto">
       {/* Back Button & Actions */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-neutral-200/80 dark:border-neutral-800/80">
         <Link href="/jobs">
-          <Button variant="ghost" size="sm" className="gap-2 text-xs">
-            <ArrowLeft className="h-4 w-4" /> Back to Database
+          <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100">
+            <ArrowLeft className="h-3.5 w-3.5" /> <span>Back to Repository</span>
           </Button>
         </Link>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           <Button
             variant="outline"
             size="sm"
             onClick={handleEnrich}
             disabled={enriching}
-            className="gap-2 text-xs border-amber-300 text-amber-800 bg-amber-50 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-300"
+            className="gap-1.5 text-xs"
           >
-            <Sparkles className={`h-3.5 w-3.5 text-amber-600 ${enriching ? "animate-spin" : ""}`} />
-            {enriching ? "Enriching with AI..." : "Run AI Enrichment"}
+            <FileText className={`h-3.5 w-3.5 ${enriching ? "animate-spin" : ""}`} />
+            <span>{enriching ? "Structuring Description..." : "Format Description"}</span>
           </Button>
 
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
             onClick={handleToggleFavorite}
-            className="gap-2 text-xs"
+            className="gap-1.5 text-xs text-neutral-700 dark:text-neutral-300"
           >
             <Star
               className={`h-3.5 w-3.5 ${
-                job.status === "FAVORITE" ? "fill-amber-400 text-amber-400" : ""
+                job.status === "FAVORITE" ? "fill-amber-400 text-amber-400" : "text-neutral-400"
               }`}
             />
-            {job.status === "FAVORITE" ? "Favorited" : "Favorite"}
+            <span>{job.status === "FAVORITE" ? "Saved" : "Save"}</span>
           </Button>
 
           <a href={job.apply_url?.startsWith("http") ? job.apply_url : `https://${job.apply_url}`} target="_blank" rel="noreferrer">
-            <Button size="sm" className="gap-2 text-xs bg-blue-600 hover:bg-blue-700 text-white">
-              Apply on Company Site <ExternalLink className="h-3.5 w-3.5" />
+            <Button size="sm" className="gap-1.5 text-xs">
+              <span>Apply Externally</span>
+              <ExternalLink className="h-3 w-3" />
             </Button>
           </a>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Main Content Area */}
-        <div className="lg:col-span-2 space-y-6">
-          <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
-            <CardHeader className="space-y-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+        <div className="lg:col-span-2 space-y-5">
+          <Card className="rounded-lg border border-neutral-200/80 dark:border-neutral-800/80 shadow-xs">
+            <CardHeader className="space-y-2.5 p-5 pb-4 border-b border-neutral-100 dark:border-neutral-850">
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
+                  <h1 className="text-xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">
                     {job.title}
                   </h1>
-                  <p className="text-base font-semibold text-slate-700 dark:text-slate-300 mt-1 flex items-center gap-2">
-                    <Building2 className="h-4 w-4 text-slate-400" />
+                  <p className="text-sm font-medium text-neutral-600 dark:text-neutral-400 mt-1 flex items-center gap-1.5">
+                    <Building2 className="h-3.5 w-3.5 text-neutral-400" />
                     {job.company}
                   </p>
                 </div>
                 {job.is_ai_enriched && (
-                  <Badge variant="warning" className="gap-1 text-[11px]">
-                    <Sparkles className="h-3 w-3" /> AI Enriched
-                  </Badge>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 shrink-0">
+                    STRUCTURED
+                  </span>
                 )}
               </div>
 
               {/* Badges Row */}
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <Badge variant="secondary" className="gap-1">
-                  <MapPin className="h-3 w-3" /> {job.location || "Remote"}
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <Badge variant="outline" className="gap-1 text-[11px]">
+                  <MapPin className="h-3 w-3 opacity-60" /> {job.location || "Remote"}
                 </Badge>
-                <Badge variant="purple">{job.remote_type}</Badge>
-                <Badge variant="outline">{job.experience_level}</Badge>
-                <Badge variant="outline">{job.employment_type || "Full Time"}</Badge>
+                <Badge variant="secondary" className="text-[11px] font-mono">
+                  {job.remote_type.toLowerCase()}
+                </Badge>
+                <Badge variant="outline" className="text-[11px]">
+                  {job.experience_level.toLowerCase()}
+                </Badge>
+                <Badge variant="outline" className="text-[11px]">
+                  {(job.employment_type || "FULL_TIME").replace("_", " ").toLowerCase()}
+                </Badge>
                 {(job.source_name || job.source_name_cached) && (
-                  <Badge variant="outline" className="gap-1 bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800">
-                    <Globe className="h-3 w-3" /> {job.source_name || job.source_name_cached}
+                  <Badge variant="outline" className="gap-1 text-[11px]">
+                    <Globe className="h-3 w-3 opacity-60" /> {job.source_name || job.source_name_cached}
                   </Badge>
                 )}
               </div>
             </CardHeader>
 
-            <CardContent className="pt-6 space-y-5">
+            <CardContent className="p-5 pt-4 space-y-4">
               {/* Header toolbar with status badge, view toggle, copy button, and enrich button */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-neutral-100 dark:border-neutral-850">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    Job Description
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
+                    Job Specifications
                   </h3>
                   {job.is_ai_enriched ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                      <Sparkles className="h-3 w-3 text-emerald-500" /> Formatted with AI
+                    <span className="inline-flex items-center gap-1 px-2 py-0.2 rounded text-[10px] font-mono text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20">
+                      Standardized Sections
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400">
-                      Raw Web Listing
+                    <span className="inline-flex items-center gap-1 px-2 py-0.2 rounded text-[10px] font-mono text-neutral-500 bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700">
+                      Raw Ingestion
                     </span>
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <Button
                     variant="ghost"
                     size="sm"
                     onClick={() => setViewMode(viewMode === "formatted" ? "raw" : "formatted")}
-                    className="h-7 text-xs gap-1.5 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                    className="h-7 text-xs text-neutral-600 dark:text-neutral-400"
                   >
-                    <FileText className="h-3.5 w-3.5" />
-                    {viewMode === "formatted" ? "View Raw Markdown" : "View Formatted Reader"}
+                    <FileText className="h-3 w-3" />
+                    <span>{viewMode === "formatted" ? "Raw Text" : "Standard Reader"}</span>
                   </Button>
 
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={handleCopyDescription}
-                    className="h-7 text-xs gap-1.5 border-slate-200 dark:border-slate-800"
+                    className="h-7 text-xs"
                   >
                     {copied ? (
                       <>
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
-                        <span className="text-emerald-600 font-medium">Copied!</span>
+                        <Check className="h-3 w-3 text-emerald-600" />
+                        <span className="text-emerald-600 font-medium">Copied</span>
                       </>
                     ) : (
                       <>
-                        <Copy className="h-3.5 w-3.5 text-slate-500" />
+                        <Copy className="h-3 w-3 text-neutral-500" />
                         <span>Copy</span>
                       </>
                     )}
@@ -347,43 +352,41 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                     size="sm"
                     onClick={handleEnrich}
                     disabled={enriching}
-                    className="h-7 text-xs gap-1.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white shadow-sm"
+                    className="h-7 text-xs gap-1"
                   >
-                    <Sparkles className={`h-3.5 w-3.5 ${enriching ? "animate-spin" : ""}`} />
-                    {enriching ? "Beautifying..." : "AI Enrich"}
+                    <FileText className={`h-3 w-3 ${enriching ? "animate-spin" : ""}`} />
+                    <span>{enriching ? "Structuring..." : "Format Now"}</span>
                   </Button>
                 </div>
               </div>
 
               {/* Enrichment Success Toast */}
               {enrichSuccess && (
-                <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-800 dark:text-emerald-300 flex items-center justify-between gap-2 animate-in fade-in slide-in-from-top-1">
+                <div className="p-2.5 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 rounded-md text-xs text-emerald-800 dark:text-emerald-300 flex items-center justify-between gap-2 animate-in fade-in">
                   <div className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600 flex-shrink-0" />
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
                     <span className="font-medium">
-                      Description successfully polished and restructured into professional Markdown!
+                      Description successfully polished and restructured into standardized sections.
                     </span>
                   </div>
-                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400">Just now</span>
+                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono">Updated</span>
                 </div>
               )}
 
-              {/* Notice if not yet AI enriched */}
+              {/* Notice if not yet formatted */}
               {!job.is_ai_enriched && (
-                <div className="p-3.5 bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 rounded-xl text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <Sparkles className="h-4 w-4 text-amber-600 flex-shrink-0" />
-                    <span className="leading-relaxed">
-                      This job description was extracted from raw web text. Click <strong>AI Enrich</strong> to reformat it into clean, standardized sections with bullet points.
-                    </span>
-                  </div>
+                <div className="p-2.5 bg-neutral-50 dark:bg-neutral-900/50 border border-neutral-200/80 dark:border-neutral-800 rounded-md text-xs text-neutral-700 dark:text-neutral-300 flex items-center justify-between gap-3">
+                  <span className="text-[11px] text-neutral-600 dark:text-neutral-400">
+                    This position contains raw ingested text. Click <strong>Format Now</strong> to organize into structured sections with clean bullet points.
+                  </span>
                   <Button
                     size="sm"
+                    variant="outline"
                     onClick={handleEnrich}
                     disabled={enriching}
-                    className="h-7 px-3 text-xs bg-amber-600 hover:bg-amber-700 text-white font-medium flex-shrink-0 shadow-sm"
+                    className="h-6 px-2 text-[11px] shrink-0"
                   >
-                    {enriching ? "Formatting..." : "Beautify Now"}
+                    {enriching ? "Structuring..." : "Format"}
                   </Button>
                 </div>
               )}
@@ -452,10 +455,10 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
                     variant="outline"
                     onClick={handleEnrich}
                     disabled={enriching}
-                    className="gap-2 text-xs border-amber-300 text-amber-800 bg-amber-50 hover:bg-amber-100"
+                    className="gap-2 text-xs"
                   >
-                    <Sparkles className="h-3.5 w-3.5 text-amber-600" />
-                    {enriching ? "Hydrating & Enriching..." : "Hydrate & Enrich Description"}
+                    <FileText className="h-3.5 w-3.5" />
+                    {enriching ? "Structuring Description..." : "Format Description"}
                   </Button>
                 </div>
               )}

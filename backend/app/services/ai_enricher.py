@@ -49,13 +49,22 @@ Return ONLY a valid JSON object matching this schema:
 
 
 def classify_job_deterministic(title: str, text: Optional[str] = None) -> Dict[str, Any]:
-    """Fallback deterministic keyword classifier mapping roles to standard domains and semantic tags."""
+    """Fallback deterministic keyword classifier mapping roles to standard domains, semantic tags, and clean markdown."""
     combined = f"{title} {text or ''}".lower()
-    clean_text = clean_markdown_description(text or "", title=title)
+    clean_text = beautify_job_markdown(text or "", title=title)
     
-    if any(k in combined for k in ["transfer pricing", "direct tax", "indirect tax", "taxation", "tax manager", "tax executive", "gst", "corporate tax"]):
+    # Try extracting hiring company if present in text
+    hiring_comp = None
+    comp_match = re.search(r"(?:about|at|join)\s+([A-Z][A-Za-z0-9\s&]{2,25}?)(?:\s+(?:is|are|\.|,|!|\n))", text or "")
+    if comp_match:
+        cand = comp_match.group(1).strip()
+        if cand.lower() not in ["the", "this", "our", "a", "an", "we", "us", "overview", "role"]:
+            hiring_comp = cand
+    
+    if any(k in combined for k in ["transfer pricing", "direct tax", "indirect tax", "taxation", "tax manager", "tax executive", "gst", "corporate tax", "international tax"]):
         return {
             "title": clean_extracted_title(title),
+            "hiring_company": hiring_comp,
             "primary_category": "Tax",
             "semantic_tags": ["Tax", "Finance", "Accounting", "Corporate Tax", "Direct Tax", "Transfer Pricing"],
             "clean_description_markdown": clean_text,
@@ -70,6 +79,7 @@ def classify_job_deterministic(title: str, text: Optional[str] = None) -> Dict[s
             tags.extend(["Bookkeeping", "General Ledger"])
         return {
             "title": clean_extracted_title(title),
+            "hiring_company": hiring_comp,
             "primary_category": "Finance",
             "semantic_tags": tags,
             "clean_description_markdown": clean_text,
@@ -77,20 +87,23 @@ def classify_job_deterministic(title: str, text: Optional[str] = None) -> Dict[s
     elif any(k in combined for k in ["sage intacct", "erp", "sap", "oracle netsuite", "salesforce", "systems specialist", "it procurement"]):
         return {
             "title": clean_extracted_title(title),
+            "hiring_company": hiring_comp,
             "primary_category": "IT",
             "semantic_tags": ["IT", "Finance", "ERP", "Financial Systems", "Software"],
             "clean_description_markdown": clean_text,
         }
-    elif any(k in combined for k in ["software", "developer", "engineer", "frontend", "backend", "full stack", "react", "python", "devops"]):
+    elif any(k in combined for k in ["software", "developer", "engineer", "frontend", "backend", "full stack", "react", "python", "devops", "systems engineer"]):
         return {
             "title": clean_extracted_title(title),
+            "hiring_company": hiring_comp,
             "primary_category": "Engineering",
             "semantic_tags": ["Engineering", "Software", "Development", "IT"],
             "clean_description_markdown": clean_text,
         }
-    elif any(k in combined for k in ["business development", "sales", "account executive", "growth", "bdr", "sdr", "fabric", "furnishing"]):
+    elif any(k in combined for k in ["business development", "sales", "account executive", "growth", "bdr", "sdr", "fabric", "furnishing", "commercial"]):
         return {
             "title": clean_extracted_title(title),
+            "hiring_company": hiring_comp,
             "primary_category": "Sales",
             "semantic_tags": ["Sales", "Business Development", "Commercial"],
             "clean_description_markdown": clean_text,
@@ -98,6 +111,7 @@ def classify_job_deterministic(title: str, text: Optional[str] = None) -> Dict[s
     elif any(k in combined for k in ["customer support", "customer success", "support executive", "client service"]):
         return {
             "title": clean_extracted_title(title),
+            "hiring_company": hiring_comp,
             "primary_category": "Operations",
             "semantic_tags": ["Operations", "Customer Support", "Service Delivery"],
             "clean_description_markdown": clean_text,
@@ -105,6 +119,7 @@ def classify_job_deterministic(title: str, text: Optional[str] = None) -> Dict[s
     
     return {
         "title": clean_extracted_title(title),
+        "hiring_company": hiring_comp,
         "primary_category": "General",
         "semantic_tags": ["General"],
         "clean_description_markdown": clean_text,
@@ -113,11 +128,6 @@ def classify_job_deterministic(title: str, text: Optional[str] = None) -> Dict[s
 
 FREE_FALLBACK_MODELS = [
     "openrouter/free",
-    "nex-agi/nex-n2.5-mini:free",
-    "inclusionai/ling-3.0-flash-fin:free",
-    "liquid/lfm-2.5-2.6b:free",
-    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-    "nvidia/nemotron-3-ultra-550b-a55b:free",
 ]
 
 
@@ -126,10 +136,7 @@ async def enrich_job_with_ai(raw_title: str, raw_content: str, workspace_id: Opt
     if not client:
         return classify_job_deterministic(raw_title, raw_content)
 
-    models_to_attempt = [primary_model] if primary_model else []
-    for fm in FREE_FALLBACK_MODELS:
-        if fm not in models_to_attempt:
-            models_to_attempt.append(fm)
+    models_to_attempt = [primary_model] if primary_model else ["openrouter/free"]
 
     for current_model in models_to_attempt:
         try:
@@ -146,11 +153,15 @@ async def enrich_job_with_ai(raw_title: str, raw_content: str, workspace_id: Opt
                         temperature=0.1,
                         max_tokens=1500,
                     ),
-                    timeout=10.0,
+                    timeout=5.0,
                 )
             except Exception as fmt_err:
-                # If model does not support response_format, retry without it
-                if "response_format" in str(fmt_err).lower() or "400" in str(fmt_err):
+                err_lower = str(fmt_err).lower()
+                if any(x in err_lower for x in ["429", "rate limit", "quota", "credit", "exceeded"]):
+                    print(f"AI Provider Rate Limit (429): {fmt_err}. Falling back to instant deterministic beautification.")
+                    return classify_job_deterministic(raw_title, raw_content)
+
+                if "response_format" in err_lower or "400" in err_lower:
                     response = await asyncio.wait_for(
                         client.chat.completions.create(
                             model=current_model,
@@ -161,7 +172,7 @@ async def enrich_job_with_ai(raw_title: str, raw_content: str, workspace_id: Opt
                             temperature=0.1,
                             max_tokens=1500,
                         ),
-                        timeout=10.0,
+                        timeout=5.0,
                     )
                 else:
                     raise fmt_err
@@ -188,7 +199,11 @@ async def enrich_job_with_ai(raw_title: str, raw_content: str, workspace_id: Opt
                 parsed["clean_description_markdown"] = beautify_job_markdown(desc, title=raw_title)
                 return parsed
         except Exception as e:
-            print(f"OpenRouter enrichment with {current_model} failed: {e}")
+            err_lower = str(e).lower()
+            print(f"AI Provider enrichment failed with {current_model}: {e}")
+            if any(x in err_lower for x in ["429", "rate limit", "quota", "credit", "exceeded"]):
+                print("Rate limit reached. Instantly switching to deterministic beautification.")
+                break
             continue
 
     return classify_job_deterministic(raw_title, raw_content)

@@ -12,7 +12,6 @@ import {
   AlertTriangle,
   XCircle,
   ExternalLink,
-  Sparkles,
   Loader2,
   Tag as TagIcon,
   RefreshCw,
@@ -91,75 +90,75 @@ export default function SourcesPage() {
     switch (status) {
       case "RUNNING":
         return (
-          <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-300 border-blue-200 animate-pulse flex items-center gap-1">
+          <Badge variant="outline" dot="neutral" className="font-mono text-[11px] animate-pulse gap-1.5">
             <Loader2 className="h-3 w-3 animate-spin" /> RUNNING
           </Badge>
         );
       case "PAUSED":
         return (
-          <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300 border-amber-200 flex items-center gap-1">
-            <Pause className="h-3 w-3" /> PAUSED
+          <Badge variant="outline" dot="amber" className="font-mono text-[11px]">
+            PAUSED
           </Badge>
         );
       case "IDLE":
         return (
-          <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300 border-emerald-200">
-            ● IDLE
+          <Badge variant="outline" dot="emerald" className="font-mono text-[11px]">
+            IDLE
           </Badge>
         );
       case "ERROR":
         return (
-          <Badge variant="destructive" className="flex items-center gap-1">
-            <XCircle className="h-3 w-3" /> ERROR
+          <Badge variant="outline" dot="rose" className="font-mono text-[11px]">
+            ERROR
           </Badge>
         );
       case "WARNING":
         return (
-          <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300 border-amber-200 flex items-center gap-1">
-            <AlertTriangle className="h-3 w-3" /> WARNING
+          <Badge variant="outline" dot="amber" className="font-mono text-[11px]">
+            WARNING
           </Badge>
         );
       default:
-        return <Badge variant="secondary">{status}</Badge>;
+        return <Badge variant="secondary" className="font-mono text-[11px]">{status}</Badge>;
     }
   };
 
   const getScheduleBadge = (src: Source) => {
     if (src.schedule_type === "NEVER" || !src.is_auto_fetch_enabled || (!src.schedule_type && !src.schedule_cron)) {
       return (
-        <Badge variant="outline" className="text-slate-500 bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-[11px] font-normal flex items-center gap-1">
-          ⏸ Manual Only
-        </Badge>
+        <span className="text-xs text-neutral-400 font-mono">
+          Manual
+        </span>
       );
     }
     switch (src.schedule_type) {
       case "EVERY_6_HOURS":
         return (
-          <Badge className="bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 border-blue-200 text-[11px] font-normal flex items-center gap-1">
-            🕒 Every 6h
+          <Badge variant="secondary" className="font-mono text-[11px] font-normal">
+            Every 6h
           </Badge>
         );
       case "EVERY_12_HOURS":
         return (
-          <Badge className="bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300 border-indigo-200 text-[11px] font-normal flex items-center gap-1">
-            🕒 Every 12h
+          <Badge variant="secondary" className="font-mono text-[11px] font-normal">
+            Every 12h
           </Badge>
         );
       case "DAILY":
         return (
-          <Badge className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200 text-[11px] font-normal flex items-center gap-1">
-            🕒 Runs Daily
+          <Badge variant="secondary" className="font-mono text-[11px] font-normal">
+            Daily
           </Badge>
         );
       case "WEEKLY":
         return (
-          <Badge className="bg-purple-50 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300 border-purple-200 text-[11px] font-normal flex items-center gap-1">
-            🕒 Runs Weekly
+          <Badge variant="secondary" className="font-mono text-[11px] font-normal">
+            Weekly
           </Badge>
         );
       default:
         return (
-          <span className="flex items-center gap-1.5 text-xs text-slate-500 font-mono">
+          <span className="flex items-center gap-1.5 text-xs text-neutral-500 font-mono">
             <Clock className="h-3 w-3" />
             {src.schedule_cron || "Manual"}
           </span>
@@ -171,11 +170,11 @@ export default function SourcesPage() {
     <div className="space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-            <Globe className="h-6 w-6 text-blue-600" />
-            Monitored Sources & Scraping Pipeline
+          <h2 className="text-xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-100 flex items-center gap-2">
+            <Globe className="h-5 w-5 text-neutral-800 dark:text-neutral-200" />
+            Monitored Sources
           </h2>
-          <p className="text-sm text-slate-500 mt-0.5">
+          <p className="text-xs text-neutral-500 mt-0.5">
             Configure target boards, custom source aliases, category pre-filters, and automated schedules.
           </p>
         </div>
@@ -186,7 +185,7 @@ export default function SourcesPage() {
             Refresh
           </Button>
           <Link href="/scrape-new">
-            <Button className="gap-2 text-xs h-9 bg-blue-600 hover:bg-blue-700">
+            <Button className="gap-2 text-xs h-9">
               <PlusCircle className="h-4 w-4" />
               Add New Source
             </Button>
@@ -194,16 +193,16 @@ export default function SourcesPage() {
         </div>
       </div>
 
-      <Card className="border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+      <Card className="border-neutral-200/80 dark:border-neutral-800 shadow-xs overflow-hidden">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Source & Custom Name</TableHead>
-              <TableHead>Target Categories</TableHead>
+              <TableHead>Source & Target</TableHead>
+              <TableHead>Categories</TableHead>
               <TableHead>Adapter</TableHead>
-              <TableHead>Live Status</TableHead>
-              <TableHead>Cron Schedule</TableHead>
-              <TableHead>Ingested Jobs</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Schedule</TableHead>
+              <TableHead>Jobs</TableHead>
               <TableHead>Last Run</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
@@ -211,7 +210,7 @@ export default function SourcesPage() {
           <TableBody>
             {sources.length === 0 && !loading ? (
               <TableRow>
-                <TableCell colSpan={8} className="h-32 text-center text-slate-500 text-xs">
+                <TableCell colSpan={8} className="h-32 text-center text-neutral-500 text-xs">
                   No sources added yet. Click &quot;Add New Source&quot; to inspect a career page.
                 </TableCell>
               </TableRow>
@@ -220,11 +219,11 @@ export default function SourcesPage() {
                 <TableRow key={src.id}>
                   <TableCell>
                     <div className="space-y-0.5">
-                      <div className="font-semibold text-slate-900 dark:text-slate-100 text-sm flex items-center gap-2">
+                      <div className="font-medium text-neutral-900 dark:text-neutral-100 text-sm flex items-center gap-2">
                         <span>{src.custom_name || src.name}</span>
                         {src.is_ai_enabled && (
-                          <span title="Optional AI fallback enabled">
-                            <Sparkles className="h-3 w-3 text-amber-500" />
+                          <span className="text-[10px] font-mono px-1 py-0.2 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500 border border-neutral-200 dark:border-neutral-700">
+                            AI
                           </span>
                         )}
                       </div>
@@ -232,7 +231,7 @@ export default function SourcesPage() {
                         href={src.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-xs text-blue-600 hover:underline flex items-center gap-1 truncate max-w-xs"
+                        className="text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 hover:underline flex items-center gap-1 truncate max-w-xs"
                       >
                         {src.url} <ExternalLink className="h-2.5 w-2.5" />
                       </a>
@@ -247,7 +246,7 @@ export default function SourcesPage() {
                           </Badge>
                         ))
                       ) : (
-                        <span className="text-xs text-slate-400">All Categories</span>
+                        <span className="text-xs text-neutral-400">All Categories</span>
                       )}
                     </div>
                   </TableCell>
@@ -259,11 +258,11 @@ export default function SourcesPage() {
                   <TableCell>{getStatusPill(src.current_status || src.health_status)}</TableCell>
                   <TableCell>{getScheduleBadge(src)}</TableCell>
                   <TableCell>
-                    <span className="font-semibold text-slate-900 dark:text-white text-xs">
+                    <span className="font-mono text-neutral-900 dark:text-white text-xs">
                       {src.total_jobs}
                     </span>
                   </TableCell>
-                  <TableCell className="text-xs text-slate-500">
+                  <TableCell className="text-xs text-neutral-500 whitespace-nowrap">
                     {formatDate(src.last_run_at)}
                   </TableCell>
                   <TableCell className="text-right">
@@ -273,10 +272,10 @@ export default function SourcesPage() {
                           variant="outline"
                           size="sm"
                           onClick={() => handleStop(src.id)}
-                          className="h-8 px-2.5 text-xs gap-1 border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300"
+                          className="h-7 px-2.5 text-xs gap-1 border-amber-300/80 bg-amber-500/10 text-amber-700 dark:text-amber-400"
                         >
-                          <Pause className="h-3.5 w-3.5 text-amber-600 fill-amber-600" />
-                          Pause / Stop
+                          <Pause className="h-3 w-3" />
+                          Stop
                         </Button>
                       ) : (
                         <Button
@@ -284,12 +283,12 @@ export default function SourcesPage() {
                           size="sm"
                           onClick={() => handleRun(src.id)}
                           disabled={runningId === src.id}
-                          className="h-8 px-2.5 text-xs gap-1 hover:bg-blue-50 hover:text-blue-600"
+                          className="h-7 px-2.5 text-xs gap-1"
                         >
                           {runningId === src.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
+                            <Loader2 className="h-3 w-3 animate-spin text-neutral-500" />
                           ) : (
-                            <Play className="h-3.5 w-3.5 text-blue-600 fill-blue-600" />
+                            <Play className="h-3 w-3 fill-current text-neutral-700 dark:text-neutral-300" />
                           )}
                           Run
                         </Button>
@@ -298,7 +297,7 @@ export default function SourcesPage() {
                         variant="ghost"
                         size="sm"
                         onClick={() => handleDelete(src.id)}
-                        className="h-8 w-8 p-0 text-slate-400 hover:text-red-600"
+                        className="h-7 w-7 p-0 text-neutral-400 hover:text-rose-600"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>

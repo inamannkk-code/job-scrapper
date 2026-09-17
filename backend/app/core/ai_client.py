@@ -171,7 +171,7 @@ class AIClientService:
 
 async def get_ai_client(workspace_id: Optional[str] = None) -> Tuple[Optional[Any], Optional[str]]:
     """
-    Returns an AsyncOpenAI client instance configured for OpenRouter / active provider along with the model.
+    Returns an AsyncOpenAI client instance configured for OpenRouter / Gemini / OpenAI / active provider along with the model.
     """
     try:
         from openai import AsyncOpenAI
@@ -179,22 +179,68 @@ async def get_ai_client(workspace_id: Optional[str] = None) -> Tuple[Optional[An
         return None, None
 
     app_set = await AIClientService.get_settings_for_workspace(workspace_id)
-    if not app_set or not app_set.ai_enabled or not app_set.api_key_encrypted:
+    decrypted = decrypt_api_key(app_set.api_key_encrypted) if app_set else None
+
+    # Priority:
+    # 1. Custom key entered by user in AppSettings (if not the exhausted seed key)
+    # 2. Environment keys (GEMINI_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY)
+    # 3. AppSettings key (even if seed key, will be tried once with zero retries)
+    provider = (app_set.ai_provider if app_set else "openrouter") or "openrouter"
+    base_url = None
+    model = None
+    api_key = None
+
+    if decrypted and decrypted != SEED_OPENROUTER_KEY:
+        api_key = decrypted
+        provider = app_set.ai_provider or "openrouter"
+        model = app_set.selected_model
+        base_url = app_set.api_base_url
+    elif getattr(settings, "GEMINI_API_KEY", None):
+        api_key = settings.GEMINI_API_KEY
+        provider = "gemini"
+        base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
+        model = getattr(settings, "GEMINI_MODEL", "gemini-1.5-flash")
+    elif getattr(settings, "OPENAI_API_KEY", None):
+        api_key = settings.OPENAI_API_KEY
+        provider = "openai"
+        base_url = "https://api.openai.com/v1"
+        model = getattr(settings, "OPENAI_MODEL", "gpt-4o-mini")
+    elif getattr(settings, "OPENROUTER_API_KEY", None):
+        api_key = settings.OPENROUTER_API_KEY
+        provider = "openrouter"
+        base_url = "https://openrouter.ai/api/v1"
+        model = "openrouter/free"
+    elif decrypted:
+        api_key = decrypted
+        provider = app_set.ai_provider or "openrouter"
+        base_url = app_set.api_base_url or "https://openrouter.ai/api/v1"
+        model = app_set.selected_model or "openrouter/free"
+
+    if not api_key:
         return None, None
 
-    decrypted = decrypt_api_key(app_set.api_key_encrypted)
-    if not decrypted:
-        return None, None
+    # Resolve provider base URLs
+    if provider in ("gemini", "google") and not base_url:
+        base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
+        if not model:
+            model = "gemini-1.5-flash"
+    elif provider == "openai" and not base_url:
+        base_url = "https://api.openai.com/v1"
+        if not model:
+            model = "gpt-4o-mini"
+    elif not base_url:
+        base_url = "https://openrouter.ai/api/v1"
+        if not model:
+            model = "openrouter/free"
 
-    base_url = (app_set.api_base_url or "https://openrouter.ai/api/v1").rstrip("/")
     client = AsyncOpenAI(
-        base_url=base_url,
-        api_key=decrypted,
-        timeout=20.0,
+        base_url=base_url.rstrip("/"),
+        api_key=api_key,
+        timeout=5.0,
+        max_retries=0,  # Never hang on rate limits
         default_headers={
             "HTTP-Referer": "http://localhost:3000",
             "X-Title": "Universal Job Scraper & Management",
         },
     )
-    model = app_set.selected_model or "openrouter/free"
     return client, model
