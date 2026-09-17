@@ -9,6 +9,16 @@ import { api } from "@/lib/api";
 export function Header() {
   const { isCollapsed, toggleSidebar } = useSidebar();
 
+  const handleDownload = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    try {
+      await api.downloadExtension();
+    } catch (err) {
+      console.error("Extension download failed:", err);
+      window.open(api.getExtensionDownloadUrl(), "_blank");
+    }
+  };
+
   return (
     <header className="h-16 border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md sticky top-0 z-30 px-6 flex items-center justify-between">
       <div className="flex items-center gap-3 w-96">
@@ -32,16 +42,16 @@ export function Header() {
       </div>
 
       <div className="flex items-center gap-3 sm:gap-4">
-        <a
-          href={api.getExtensionDownloadUrl()}
-          download="universal-job-collector-extension.zip"
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60 border border-indigo-200 dark:border-indigo-800 rounded-lg transition-colors shadow-xs group"
+        <button
+          type="button"
+          onClick={handleDownload}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60 border border-indigo-200 dark:border-indigo-800 rounded-lg transition-colors shadow-xs group cursor-pointer"
           title="Download Chrome/Edge Extension to capture Cloudflare-protected sites"
         >
           <Puzzle className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400 group-hover:rotate-12 transition-transform" />
           <span className="hidden sm:inline">Download Extension</span>
           <Download className="h-3.5 w-3.5 opacity-70" />
-        </a>
+        </button>
 
         <Badge variant="success" className="gap-1.5 py-1 px-2.5 hidden md:inline-flex">
           <ShieldCheck className="h-3.5 w-3.5" />

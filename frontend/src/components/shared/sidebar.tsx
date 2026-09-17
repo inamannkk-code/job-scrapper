@@ -130,25 +130,41 @@ export function Sidebar() {
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2.5 leading-snug">
             Capture Cloudflare-protected sites directly from your browser.
           </p>
-          <a
-            href={api.getExtensionDownloadUrl()}
-            download="universal-job-collector-extension.zip"
-            className="flex items-center justify-center gap-1.5 w-full py-1.5 px-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-sm shadow-indigo-500/20 transition-all group"
+          <button
+            type="button"
+            onClick={async (e) => {
+              e.preventDefault();
+              try {
+                await api.downloadExtension();
+              } catch (err) {
+                console.error("Extension download failed:", err);
+                window.open(api.getExtensionDownloadUrl(), "_blank");
+              }
+            }}
+            className="flex items-center justify-center gap-1.5 w-full py-1.5 px-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-sm shadow-indigo-500/20 transition-all group cursor-pointer"
           >
             <Download className="h-3.5 w-3.5 group-hover:translate-y-0.5 transition-transform" />
             <span>Download ZIP</span>
-          </a>
+          </button>
         </div>
       ) : (
         <div className="p-2 border-t border-slate-200 dark:border-slate-800 flex justify-center">
-          <a
-            href={api.getExtensionDownloadUrl()}
-            download="universal-job-collector-extension.zip"
+          <button
+            type="button"
+            onClick={async (e) => {
+              e.preventDefault();
+              try {
+                await api.downloadExtension();
+              } catch (err) {
+                console.error("Extension download failed:", err);
+                window.open(api.getExtensionDownloadUrl(), "_blank");
+              }
+            }}
             title="Download Chrome Extension ZIP"
-            className="p-2 rounded-lg text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950/50 transition-colors"
+            className="p-2 rounded-lg text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950/50 transition-colors cursor-pointer"
           >
             <Puzzle className="h-4 w-4" />
-          </a>
+          </button>
         </div>
       )}
 

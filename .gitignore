@@ -46,6 +46,10 @@ backend/exports_storage/
 *.xlsx
 *.csv
 
+# Archives
+*.rar
+*.zip
+
 # Site profiles runtime data
 backend/app/profiles/site_profiles/*.json
 !backend/app/profiles/site_profiles/.gitkeep
