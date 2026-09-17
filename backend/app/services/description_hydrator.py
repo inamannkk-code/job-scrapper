@@ -94,6 +94,10 @@ class DescriptionHydrationService:
                     )
 
                 for p in postings:
+                    raw_title = p.get("title")
+                    if raw_title and len(raw_title.strip()) >= 3:
+                        job_title = clean_extracted_title(raw_title.strip())
+
                     raw_desc = p.get("description")
                     if raw_desc and len(raw_desc.strip()) > 50:
                         description_md = clean_markdown_description(
@@ -107,6 +111,7 @@ class DescriptionHydrationService:
                             org_name
                             and org_name.strip()
                             and "hidden" not in org_name.lower()
+                            and not any(bad in org_name.lower() for bad in ["browse all", "accounting jobs", "job board", "job listings"])
                         ):
                             company = org_name.strip()
 
@@ -163,7 +168,12 @@ class DescriptionHydrationService:
                         description_md = md
                         break
 
+        # Filter out site titles from company fallback
+        if company and any(bad in company.lower() for bad in ["browse all", "accounting jobs", "job board", "job listings"]):
+            company = None
+
         return {
+            "title": job_title if job_title else None,
             "description_markdown": description_md.strip() if description_md else None,
             "company": company,
             "salary_raw": salary_raw,
@@ -210,6 +220,15 @@ class DescriptionHydrationService:
                 html, target_url, job_title=job.title
             )
             updated = False
+
+            if extracted.get("title") and (
+                len(job.title) > 60
+                or "today" in job.title.lower()
+                or "remote" in job.title.lower()
+                or "full time" in job.title.lower()
+            ):
+                job.title = extracted["title"]
+                updated = True
 
             if extracted["description_markdown"]:
                 job.description_markdown = extracted["description_markdown"]

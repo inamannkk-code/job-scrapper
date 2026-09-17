@@ -9,6 +9,11 @@ window.JobAutoRunner = {
   totalJobsCaptured: 0,
   seenJobUrls: new Set(),
   overlayEl: null,
+  sourceId: null,
+  customSourceName: null,
+  targetPageLimit: 1000,
+  maxJobsTarget: 200,
+  STORAGE_KEY: "job_auto_runner_state",
 
   init: function () {
     if (document.getElementById("job-scraper-floating-runner")) return;
@@ -25,41 +30,57 @@ window.JobAutoRunner = {
       z-index: 999999;
       background: #0f172a;
       color: #f8fafc;
-      padding: 12px 16px;
+      padding: 14px 18px;
       border-radius: 12px;
-      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4), 0 8px 10px -6px rgba(0, 0, 0, 0.3);
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-size: 13px;
       border: 1px solid #334155;
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      min-width: 240px;
+      gap: 9px;
+      min-width: 270px;
       backdrop-filter: blur(8px);
       user-select: none;
     `;
 
+    const sourceDisplay = this.customSourceName ? ` • ${this.customSourceName}` : "";
+
     div.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: center;">
         <span style="font-weight: 700; color: #818cf8; display: flex; align-items: center; gap: 6px;">
-          💼 Job Scraper Runner
+          💼 Job Scraper Runner<small style="color: #94a3b8; font-weight: normal; font-size: 11px;">${sourceDisplay}</small>
         </span>
-        <button id="js-runner-minimize" style="background: none; border: none; color: #94a3b8; cursor: pointer; font-size: 14px;">✕</button>
+        <button id="js-runner-minimize" title="Close runner" style="background: none; border: none; color: #94a3b8; cursor: pointer; font-size: 14px; padding: 0 4px;">✕</button>
       </div>
 
-      <div id="js-runner-status" style="font-size: 11px; color: #94a3b8;">
+      <div id="js-runner-status" style="font-size: 11px; color: #94a3b8; line-height: 1.4;">
         Ready. Clear Cloudflare if needed, then click Play.
       </div>
 
-      <div style="display: flex; justify-content: space-between; font-size: 11px; color: #cbd5e1; background: #1e293b; padding: 6px 10px; border-radius: 6px;">
-        <span>Page: <strong id="js-runner-page">1</strong></span>
-        <span>Captured: <strong id="js-runner-count" style="color: #4ade80;">0</strong></span>
+      <div style="display: flex; justify-content: space-between; font-size: 11px; color: #cbd5e1; background: #1e293b; padding: 6px 12px; border-radius: 6px;">
+        <span>Page: <strong id="js-runner-page">${this.pageCount}</strong></span>
+        <span>Captured: <strong id="js-runner-count" style="color: #4ade80;">${this.totalJobsCaptured}</strong> / <strong id="js-runner-target-label" style="color: #38bdf8;">${this.maxJobsTarget}</strong></span>
       </div>
 
-      <div style="display: flex; gap: 8px; margin-top: 4px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #94a3b8; background: #1e293b; padding: 4px 12px; border-radius: 6px;">
+        <span>🎯 Target Jobs:</span>
+        <input id="js-runner-target-input" type="number" min="1" max="10000" value="${this.maxJobsTarget}" style="
+          width: 65px;
+          background: #0f172a;
+          border: 1px solid #475569;
+          color: #f8fafc;
+          border-radius: 4px;
+          padding: 2px 6px;
+          font-size: 11px;
+          text-align: right;
+        ">
+      </div>
+
+      <div style="display: flex; gap: 8px; margin-top: 2px;">
         <button id="js-runner-toggle-btn" style="
           flex: 1;
-          padding: 7px 12px;
+          padding: 8px 12px;
           background: #4f46e5;
           color: white;
           border: none;
@@ -90,7 +111,21 @@ window.JobAutoRunner = {
       }
     });
 
+    const targetInput = div.querySelector("#js-runner-target-input");
+    if (targetInput) {
+      targetInput.addEventListener("change", (e) => {
+        const val = parseInt(e.target.value, 10);
+        if (!isNaN(val) && val > 0) {
+          this.maxJobsTarget = val;
+          const targetLabel = div.querySelector("#js-runner-target-label");
+          if (targetLabel) targetLabel.innerText = this.maxJobsTarget;
+          this.saveState(this.state === "RUNNING");
+        }
+      });
+    }
+
     div.querySelector("#js-runner-minimize").addEventListener("click", () => {
+      this.pause();
       div.style.display = "none";
     });
   },
@@ -100,31 +135,93 @@ window.JobAutoRunner = {
     const statusEl = this.overlayEl.querySelector("#js-runner-status");
     const pageEl = this.overlayEl.querySelector("#js-runner-page");
     const countEl = this.overlayEl.querySelector("#js-runner-count");
+    const targetLabel = this.overlayEl.querySelector("#js-runner-target-label");
     const toggleBtn = this.overlayEl.querySelector("#js-runner-toggle-btn");
 
     if (statusText) statusEl.innerText = statusText;
     if (pageEl) pageEl.innerText = this.pageCount;
     if (countEl) countEl.innerText = this.totalJobsCaptured;
+    if (targetLabel) targetLabel.innerText = this.maxJobsTarget;
 
     if (toggleBtn) {
       if (this.state === "RUNNING") {
         toggleBtn.innerHTML = "⏸ Pause Scraping";
         toggleBtn.style.background = "#f59e0b";
       } else {
-        toggleBtn.innerHTML = "▶ Start Auto-Scrape";
+        toggleBtn.innerHTML = "▶ Resume Auto-Scrape";
         toggleBtn.style.background = "#4f46e5";
       }
     }
   },
 
-  start: async function () {
+  saveState: async function (active = true) {
+    try {
+      await chrome.storage.local.set({
+        [this.STORAGE_KEY]: {
+          active: active,
+          domain: window.location.hostname,
+          originUrl: window.location.href,
+          pageCount: this.pageCount,
+          totalJobsCaptured: this.totalJobsCaptured,
+          seenJobUrls: Array.from(this.seenJobUrls).slice(-500),
+          sourceId: this.sourceId,
+          customSourceName: this.customSourceName,
+          targetPageLimit: this.targetPageLimit,
+          maxJobsTarget: this.maxJobsTarget
+        }
+      });
+    } catch (e) {
+      console.warn("Failed to persist runner state", e);
+    }
+  },
+
+  checkAndResumeSession: async function () {
+    try {
+      const data = await chrome.storage.local.get([this.STORAGE_KEY]);
+      const saved = data[this.STORAGE_KEY];
+
+      // ONLY restore if runner was active ON THIS EXACT DOMAIN
+      if (saved && saved.active && saved.domain === window.location.hostname) {
+        this.pageCount = saved.pageCount || 1;
+        this.totalJobsCaptured = saved.totalJobsCaptured || 0;
+        this.seenJobUrls = new Set(saved.seenJobUrls || []);
+        this.sourceId = saved.sourceId || null;
+        this.customSourceName = saved.customSourceName || null;
+        this.targetPageLimit = saved.targetPageLimit || 1000;
+        this.maxJobsTarget = saved.maxJobsTarget || 200;
+
+        this.init();
+        if (this.overlayEl) this.overlayEl.style.display = "flex";
+        this.state = "RUNNING";
+        this.updateUI(`Resuming Page ${this.pageCount}...`);
+
+        // Wait for dynamic DOM items to stabilize before resuming scraping
+        setTimeout(() => {
+          this.runLoop();
+        }, 1500);
+      }
+    } catch (err) {
+      console.warn("Could not check auto-runner session:", err);
+    }
+  },
+
+  start: async function (options = {}) {
+    if (options && options.sourceId) this.sourceId = options.sourceId;
+    if (options && options.customSourceName) this.customSourceName = options.customSourceName;
+    if (options && options.targetPageLimit) this.targetPageLimit = options.targetPageLimit;
+    if (options && options.maxJobsTarget) this.maxJobsTarget = options.maxJobsTarget;
+
+    this.init();
+    if (this.overlayEl) this.overlayEl.style.display = "flex";
     this.state = "RUNNING";
-    this.updateUI("Scraping current page...");
+    await this.saveState(true);
+    this.updateUI(`Starting Auto-Scrape on Page ${this.pageCount}...`);
     this.runLoop();
   },
 
-  pause: function () {
+  pause: async function () {
     this.state = "PAUSED";
+    await this.saveState(false);
     this.updateUI("Paused by user.");
   },
 
@@ -133,65 +230,422 @@ window.JobAutoRunner = {
       // 1. Check if Cloudflare or Turnstile is blocking
       if (this.isCloudflarePresent()) {
         this.state = "BLOCKED";
-        this.updateUI("⚠️ Cloudflare detected! Please verify checkmark, then click Play.");
+        await this.saveState(false);
+        this.updateUI("⚠️ Cloudflare challenge! Please complete verification, then click Resume.");
         break;
       }
 
-      // 2. Scrape jobs from current page
-      this.updateUI(`Scraping jobs on Page ${this.pageCount}...`);
-      const detection = window.JobPageDetector ? window.JobPageDetector.detect() : null;
-      const jobs = detection?.jobs || [];
-
-      // Filter previously seen jobs in this session
-      const newJobs = jobs.filter(j => !this.seenJobUrls.has(j.job_url));
-      newJobs.forEach(j => this.seenJobUrls.add(j.job_url));
-
-      if (newJobs.length > 0) {
-        this.updateUI(`Ingesting ${newJobs.length} new jobs...`);
-        // Dispatch to background service worker
-        await this.sendJobsToBackend({
-          source: detection.source,
-          capture_type: detection.page_type,
-          jobs: newJobs
-        });
-        this.totalJobsCaptured += newJobs.length;
-        this.updateUI(`✓ Added ${newJobs.length} jobs.`);
+      // Check if target jobs count has been reached
+      if (this.totalJobsCaptured >= this.maxJobsTarget) {
+        this.state = "IDLE";
+        await this.saveState(false);
+        this.updateUI(`🎯 Target reached: ${this.totalJobsCaptured} jobs captured! Done.`);
+        break;
       }
+
+      // 2. Check if this page is a Split-View (Master-Detail layout)
+      const isSplit = this.isSplitViewLayout();
+      if (isSplit) {
+        this.updateUI(`Split-View detected! Scraping cards on left & details on right...`);
+        const splitJobs = await this.scrapeSplitView();
+
+        if (splitJobs.length > 0) {
+          this.updateUI(`Ingesting ${splitJobs.length} split-view jobs...`);
+          await this.sendJobsToBackend({
+            source: { url: window.location.href, domain: window.location.hostname },
+            capture_type: "split_view",
+            jobs: splitJobs,
+            source_id: this.sourceId,
+            custom_source_name: this.customSourceName
+          });
+          this.totalJobsCaptured += splitJobs.length;
+          this.updateUI(`✓ Added ${splitJobs.length} jobs (Total: ${this.totalJobsCaptured}/${this.maxJobsTarget}).`);
+        } else {
+          this.updateUI(`No new split-view jobs on Page ${this.pageCount}. Checking next page/scroll...`);
+        }
+      } else {
+        // 3. Regular Card Scrape
+        this.updateUI(`Scraping jobs on Page ${this.pageCount}...`);
+        const detection = window.JobPageDetector ? window.JobPageDetector.detect() : null;
+        const jobs = detection?.jobs || [];
+
+        const newJobs = jobs.filter(j => !this.seenJobUrls.has(j.job_url));
+        newJobs.forEach(j => this.seenJobUrls.add(j.job_url));
+
+        if (newJobs.length > 0) {
+          this.updateUI(`Enriching descriptions for ${newJobs.length} jobs...`);
+          await this.enrichMissingDescriptions(newJobs);
+
+          if (this.state !== "RUNNING") break;
+
+          this.updateUI(`Ingesting ${newJobs.length} jobs to database...`);
+          await this.sendJobsToBackend({
+            source: detection.source,
+            capture_type: detection.page_type,
+            jobs: newJobs,
+            source_id: this.sourceId,
+            custom_source_name: this.customSourceName
+          });
+
+          this.totalJobsCaptured += newJobs.length;
+          this.updateUI(`✓ Added ${newJobs.length} jobs (Total: ${this.totalJobsCaptured}/${this.maxJobsTarget}).`);
+        } else {
+          this.updateUI(`No new jobs on Page ${this.pageCount}. Checking next page...`);
+        }
+      }
+
+      await this.saveState(true);
 
       if (this.state !== "RUNNING") break;
 
-      // 3. Auto-Advance Page / Scroll
-      this.updateUI("Searching for next page / scroll...");
+      // 4. Check if target jobs reached
+      if (this.totalJobsCaptured >= this.maxJobsTarget) {
+        this.state = "IDLE";
+        await this.saveState(false);
+        this.updateUI(`🎯 Target reached: ${this.totalJobsCaptured} jobs captured! Done.`);
+        break;
+      }
+
+      // 5. Check page limit (supports up to 1000 pages)
+      if (this.pageCount >= this.targetPageLimit) {
+        this.state = "IDLE";
+        await this.saveState(false);
+        this.updateUI(`Reached target limit (${this.targetPageLimit} pages). Done!`);
+        break;
+      }
+
+      // 6. Auto-Advance Page (1..1000, Load More, Infinite Scroll)
+      this.updateUI("Advancing (auto-scroll / next page)...");
       const pagination = window.JobPaginator ? window.JobPaginator.detectPaginationType() : { type: "NONE" };
 
       if (pagination.type === "NONE") {
         this.state = "IDLE";
-        this.updateUI(`Done! All pages scraped (${this.totalJobsCaptured} jobs).`);
+        await this.saveState(false);
+        this.updateUI(`All pages completed! Total: ${this.totalJobsCaptured} jobs.`);
         break;
       }
+
+      this.pageCount++;
+      // Crucial: Persist state with next pageCount BEFORE triggering navigation
+      await this.saveState(true);
 
       this.updateUI(`Advancing via ${pagination.type}...`);
       const advanced = await window.JobPaginator.advance();
       if (!advanced) {
         this.state = "IDLE";
-        this.updateUI(`Reached last page. Total: ${this.totalJobsCaptured} jobs.`);
+        await this.saveState(false);
+        this.updateUI(`Reached last page. Total: ${this.totalJobsCaptured} jobs captured.`);
         break;
       }
 
-      this.pageCount++;
-      this.updateUI(`Waiting for page ${this.pageCount} to stabilize...`);
-      await this.sleep(2500); // Respectful rate limit delay
+      // Allow dynamic SPA / infinite content to load
+      this.updateUI(`Waiting for content to stabilize...`);
+      await this.sleep(2500);
     }
   },
 
+  /**
+   * Enriches missing job descriptions concurrently using the user's active session.
+   */
+  enrichMissingDescriptions: async function (jobs) {
+    const needsEnrichment = jobs.filter(j =>
+      (!j.description || j.description.length < 120) &&
+      j.job_url &&
+      j.job_url.startsWith("http")
+    );
+
+    if (needsEnrichment.length === 0) return jobs;
+
+    const batchSize = 3;
+    for (let i = 0; i < needsEnrichment.length; i += batchSize) {
+      if (this.state !== "RUNNING") break;
+
+      const batch = needsEnrichment.slice(i, i + batchSize);
+      await Promise.all(batch.map(async (job) => {
+        try {
+          const desc = await this.fetchJobDescription(job.job_url);
+          if (desc && desc.length > 50) {
+            job.description = desc;
+          }
+        } catch (e) {
+          // Non-blocking fallback
+        }
+      }));
+
+      const progress = Math.min(i + batchSize, needsEnrichment.length);
+      this.updateUI(`Fetched descriptions (${progress}/${needsEnrichment.length})...`);
+      await this.sleep(300);
+    }
+
+    return jobs;
+  },
+
+  fetchJobDescription: async function (url) {
+    try {
+      const res = await fetch(url, {
+        credentials: "include",
+        headers: { "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" }
+      });
+      if (!res.ok) return null;
+      const html = await res.text();
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(html, "text/html");
+
+      // 1. JSON-LD JobPosting description
+      const scripts = doc.querySelectorAll('script[type="application/ld+json"]');
+      for (const s of scripts) {
+        try {
+          const data = JSON.parse(s.textContent);
+          const postings = Array.isArray(data) ? data : (data["@graph"] || [data]);
+          for (const item of postings) {
+            if (item && (item["@type"] === "JobPosting" || item["@type"]?.includes("JobPosting")) && item.description) {
+              const tmp = document.createElement("div");
+              tmp.innerHTML = item.description;
+              const clean = (tmp.innerText || tmp.textContent || "").trim();
+              if (clean.length > 50) {
+                return clean.substring(0, 15000);
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      // 2. Standard DOM description containers
+      const descSelectors = [
+        "#job-description", ".job-description", "[data-job-description]",
+        ".job-details", "#job-details", "[class*='job-description']",
+        "[class*='jobDescription']", "[data-testid*='job-description']",
+        "[class*='description']", "[class*='job-body']", "article",
+        "main", ".posting-page", ".job-content", "div.prose"
+      ];
+
+      for (const sel of descSelectors) {
+        const el = doc.querySelector(sel);
+        if (el) {
+          const txt = (el.innerText || el.textContent || "").trim();
+          if (txt.length > 80) {
+            return txt.substring(0, 15000);
+          }
+        }
+      }
+
+      // 3. Fallback to JobCleaner
+      if (window.JobCleaner) {
+        const clean = window.JobCleaner.getCleanPageText(doc.body);
+        if (clean && clean.length > 80) {
+          return clean.substring(0, 10000);
+        }
+      }
+
+      return null;
+    } catch (_) {
+      return null;
+    }
+  },
+
+  isSplitViewLayout: function () {
+    const detailPane = this.findDetailPane();
+    const cards = this.getSplitViewCards();
+    return Boolean(detailPane && cards.length >= 2);
+  },
+
+  findDetailPane: function () {
+    const selectors = [
+      "#jobsearch-ViewjobPaneWrapper", ".jobsearch-JobComponent",
+      ".jobs-search__job-details", ".jobs-search-detail",
+      ".job-details-pane", "[data-component='job-details']",
+      "[data-testid='job-details-pane']", ".job-description-view",
+      ".job-view-layout", "div[class*='job-details']",
+      "div[class*='jobDetails']", "aside[class*='detail']",
+      "div[class*='right-pane']", "div[class*='RightPane']"
+    ];
+    for (const sel of selectors) {
+      const el = document.querySelector(sel);
+      if (el && this.isVisible(el) && el.innerText.length > 80) {
+        return el;
+      }
+    }
+    return null;
+  },
+
+  findListContainer: function () {
+    const selectors = [
+      ".jobs-search-results-list", ".jobs-search__results-list",
+      "#mosaic-provider-jobcards", ".jobsearch-LeftPane",
+      "ul[class*='job-list']", "div[class*='job-list']",
+      "div[class*='results-list']", "div[class*='scaffold-layout__list']",
+      "div[class*='left-pane']", "div[class*='LeftPane']",
+      "ul.jobs-search__results-list", "[data-testid='job-list']"
+    ];
+    for (const sel of selectors) {
+      const el = document.querySelector(sel);
+      if (el) return el;
+    }
+    return null;
+  },
+
+  getSplitViewCards: function () {
+    const listContainer = this.findListContainer();
+    const scope = listContainer || document;
+    const cards = Array.from(scope.querySelectorAll(
+      "li[class*='job'], div[class*='job-card'], div[class*='jobCard'], div[class*='resultContent'], [data-job-id], li.jobs-search-results__list-item, div.jobsearch-SerpJobCard, li.opening"
+    ));
+
+    return cards.filter(c => {
+      const link = c.querySelector("a[href*='/job/'], a[href*='/jobs/'], a[class*='title'], a[class*='job-title'], h2 a, h3 a, a");
+      return Boolean(link && this.isVisible(c));
+    });
+  },
+
+  scrapeSplitView: async function () {
+    const detailPane = this.findDetailPane();
+    if (!detailPane) return [];
+
+    const cards = this.getSplitViewCards();
+    if (cards.length === 0) return [];
+
+    const scraped = [];
+    const listContainer = this.findListContainer();
+
+    for (let i = 0; i < cards.length; i++) {
+      if (this.state !== "RUNNING") break;
+      if (this.totalJobsCaptured + scraped.length >= this.maxJobsTarget) break;
+
+      const card = cards[i];
+      const link = card.querySelector("a[href*='/job/'], a[href*='/jobs/'], a[class*='title'], a[class*='job-title'], h2 a, h3 a, a");
+      let absUrl = link ? link.href : window.location.href;
+      try {
+        const rawHref = link ? (link.getAttribute("href") || link.href) : "";
+        if (rawHref) absUrl = new URL(rawHref, window.location.href).href;
+      } catch (_) {}
+
+      // Skip already seen
+      if (this.seenJobUrls.has(absUrl)) continue;
+
+      // Scroll card into view in the list pane
+      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      await this.sleep(120);
+
+      // Click card to update detail pane
+      if (link) {
+        link.click();
+      } else {
+        card.click();
+      }
+
+      // Allow 450ms for detail pane to update via dynamic AJAX/state
+      await this.sleep(450);
+
+      const job = this.extractFromDetailPane(detailPane, absUrl, card);
+      if (job && job.title) {
+        this.seenJobUrls.add(job.job_url);
+        scraped.push(job);
+        this.updateUI(`Split-View: Captured ${scraped.length}/${cards.length} (${job.title.substring(0, 20)}...)`);
+      }
+    }
+
+    // Scroll list container downward to trigger dynamic loading / infinite scroll of next cards
+    if (listContainer && listContainer.scrollTo) {
+      listContainer.scrollBy({ top: 400, behavior: "smooth" });
+      await this.sleep(600);
+      listContainer.dispatchEvent(new Event("scroll", { bubbles: true }));
+    }
+
+    return scraped;
+  },
+
+  extractFromDetailPane: function (pane, fallbackUrl, card) {
+    if (!pane) return null;
+
+    // Title
+    const titleEl = pane.querySelector("h1, h2, [class*='title'], [data-title]");
+    const rawTitle = titleEl ? titleEl.innerText.trim() : (card && window.GenericExtractor ? window.GenericExtractor.getCleanTitle(card.querySelector("a")) : "");
+    if (!rawTitle || rawTitle.length < 3) return null;
+
+    // Company
+    let company = "Unknown";
+    const compEl = pane.querySelector("[class*='company'], [class*='employer'], [data-company], .employer");
+    if (compEl && compEl.innerText.trim() !== rawTitle) {
+      company = compEl.innerText.trim();
+    } else if (card) {
+      const cardComp = card.querySelector("[class*='company'], [class*='employer']");
+      if (cardComp) company = cardComp.innerText.trim();
+    }
+
+    // Location
+    let location = "Not specified";
+    const locEl = pane.querySelector("[class*='location'], [class*='city'], [data-location]");
+    if (locEl) {
+      location = locEl.innerText.trim();
+    } else if (card) {
+      const cardLoc = card.querySelector("[class*='location']");
+      if (cardLoc) location = cardLoc.innerText.trim();
+    }
+
+    const paneText = pane.innerText || "";
+
+    // Salary
+    let salary = null;
+    const salaryRegex = /(\$|€|£|₹|USD|EUR|GBP|INR)\s?[\d,]+(?:\s*-\s*[\d,]+)?(?:\s*(?:k|K|k\/yr|per year|hourly|p\.a\.|\/hr))?/i;
+    const salaryMatch = paneText.match(salaryRegex);
+    if (salaryMatch) salary = salaryMatch[0].trim();
+
+    // Remote
+    let remoteType = "UNKNOWN";
+    if (/remote/i.test(paneText) || /remote/i.test(rawTitle)) remoteType = "REMOTE";
+    else if (/hybrid/i.test(paneText)) remoteType = "HYBRID";
+    else if (/on-site|onsite/i.test(paneText)) remoteType = "ONSITE";
+
+    // Employment type
+    let employmentType = null;
+    if (/full[\s-]time/i.test(paneText)) employmentType = "Full-time";
+    else if (/part[\s-]time/i.test(paneText)) employmentType = "Part-time";
+    else if (/contract(?:or)?|freelance|temporary|temp\b/i.test(paneText)) employmentType = "Contract";
+    else if (/intern(?:ship)?\b/i.test(paneText)) employmentType = "Internship";
+
+    // Description
+    const descEl = pane.querySelector(
+      ".job-description, #job-description, [data-job-description], div.prose, [class*='description'], [class*='details'], article, main"
+    );
+    let description = descEl ? descEl.innerText.trim() : (window.JobCleaner ? window.JobCleaner.getCleanPageText(pane) : paneText.trim());
+    if (description.length > 15000) description = description.substring(0, 15000);
+
+    // Apply URL
+    let applyUrl = fallbackUrl;
+    const applyBtn = pane.querySelector("a[href*='apply'], a[data-apply-url], a[class*='apply'], button[data-apply-url]");
+    if (applyBtn) {
+      const href = applyBtn.getAttribute("href") || applyBtn.getAttribute("data-apply-url");
+      if (href && href.startsWith("http")) applyUrl = href;
+    }
+
+    return {
+      title: rawTitle,
+      company: company,
+      location: location,
+      salary: salary,
+      job_url: applyUrl,
+      description: description,
+      remote_type: remoteType,
+      employment_type: employmentType,
+      extractor: "split-view-detail"
+    };
+  },
+
+  isVisible: function (el) {
+    if (!el) return false;
+    const rect = el.getBoundingClientRect();
+    const style = window.getComputedStyle(el);
+    return style.display !== "none" && style.visibility !== "hidden" && style.opacity !== "0" && rect.width > 0 && rect.height > 0;
+  },
+
   isCloudflarePresent: function () {
-    const text = document.body.innerText.toLowerCase();
-    const title = document.title.toLowerCase();
+    const text = (document.body ? document.body.innerText : "").toLowerCase();
+    const title = (document.title || "").toLowerCase();
     return title.includes("just a moment") ||
            title.includes("attention required") ||
            text.includes("verify you are human") ||
            text.includes("cloudflare ray id") ||
-           Boolean(document.querySelector("#cf-challenge-running, #challenge-form"));
+           Boolean(document.querySelector("#cf-challenge-running, #challenge-form, #turnstile-wrapper"));
   },
 
   sendJobsToBackend: function (payload) {
@@ -207,9 +661,11 @@ window.JobAutoRunner = {
   }
 };
 
-// Initialize floating UI automatically on page load
-if (document.readyState === "complete" || document.readyState === "interactive") {
-  window.JobAutoRunner.init();
+// Check if an existing scraping session needs to resume upon page reload/navigation
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", () => {
+    window.JobAutoRunner.checkAndResumeSession();
+  });
 } else {
-  window.addEventListener("DOMContentLoaded", () => window.JobAutoRunner.init());
+  window.JobAutoRunner.checkAndResumeSession();
 }

@@ -94,3 +94,62 @@ async def test_extension_download_zip(client):
     assert any("content" in name for name in namelist)
     assert any("background" in name for name in namelist)
 
+
+@pytest.mark.asyncio
+async def test_extension_get_sources(client, db_session):
+    resp = await client.get("/api/v1/extension/sources")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert isinstance(data, list)
+
+
+@pytest.mark.asyncio
+async def test_extension_ingest_with_domain_source_match(client, db_session):
+    from app.models.source import Source, ScraperType, ATSType
+
+    # Create a preexisting source with a custom name
+    source = Source(
+        name="Find Remote Accounting Jobs",
+        custom_name="Find Remote Accounting Jobs",
+        url="https://findremoteaccountingjobs.com",
+        domain="findremoteaccountingjobs.com",
+        scraper_type=ScraperType.GENERIC,
+        ats_type=ATSType.GENERIC,
+    )
+    db_session.add(source)
+    await db_session.commit()
+    await db_session.refresh(source)
+
+    # Ingest jobs with matching domain
+    payload = {
+        "source": {
+            "url": "https://findremoteaccountingjobs.com/search?page=1",
+            "domain": "findremoteaccountingjobs.com"
+        },
+        "capture_type": "listing",
+        "jobs": [
+            {
+                "title": "Senior Tax Accountant",
+                "company": "KPMG",
+                "location": "Remote",
+                "job_url": "https://findremoteaccountingjobs.com/job/tax-1",
+                "description": "Full tax planning and filing responsibilities."
+            }
+        ]
+    }
+
+    resp = await client.post("/api/v1/extension/ingest", json=payload)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["created"] == 1
+
+    # Verify that get_sources returns our custom name
+    sources_resp = await client.get("/api/v1/extension/sources")
+    assert sources_resp.status_code == 200
+    sources_data = sources_resp.json()
+    matched = [s for s in sources_data if s["id"] == source.id]
+    assert len(matched) == 1
+    assert matched[0]["name"] == "Find Remote Accounting Jobs"
+
+
+

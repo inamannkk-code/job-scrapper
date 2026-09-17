@@ -65,19 +65,19 @@ def is_probable_job_url(url: str, text: str = "") -> bool:
     if any(pw in path for pw in PAYWALL_KEYWORDS):
         return False
 
+    # Block category taxonomy paths (e.g. /remote-accountant-jobs, /category/tax)
+    if path.endswith("-jobs") or any(cat in path for cat in ["/remote-", "/category/", "/tag/", "/browse-"]):
+        return False
+
     segments = [s for s in path.split("/") if s]
     if len(segments) == 2 and segments[0] == "jobs":
         slug = segments[1]
-        if slug in ["remote", "contract", "full-time", "part-time", "all", "search"]:
+        if slug in ["remote", "contract", "full-time", "part-time", "all", "search"] or slug.endswith("-jobs"):
             return False
         return True
 
     job_signals = ["/job/", "/jobs/", "/position/", "/career/", "/careers/"]
-    if any(x in path for x in job_signals) and len(segments) >= 2:
-        return True
-
-    clean_text = text.strip()
-    if 10 < len(clean_text) < 180 and any(kw in clean_text.lower() for kw in ["analyst", "accountant", "audit", "tax", "controller", "bookkeeper", "finance"]):
+    if any(x in path for x in job_signals) and len(segments) >= 2 and not path.endswith("-jobs"):
         return True
 
     return False
@@ -175,18 +175,38 @@ class FindRemoteAccountingJobsScraper(BaseScraper):
     def extract_next_page(self, html: str, current_url: str) -> Optional[str]:
         """Locates the next pagination URL."""
         soup = BeautifulSoup(html, "html.parser")
+        parsed = urlparse(current_url)
+
+        # If on root domain or landing page, discover catalog link
+        if parsed.path.rstrip("/") in ["", "/"]:
+            for a in soup.find_all("a", href=True):
+                h = a["href"].strip().lower()
+                txt = a.get_text(" ", strip=True).lower()
+                if h in ["/jobs", "/jobs/", "/browse-jobs", "/all-jobs"] or "browse all" in txt:
+                    return urljoin(current_url, a["href"].strip())
+
+        # Determine current page number
+        curr_m = re.search(r'[?&]page=(\d+)', current_url)
+        curr_p = int(curr_m.group(1)) if curr_m else 1
+
+        # Priority 1: Check Next Page text or icon
         for a in soup.find_all("a", href=True):
             txt = a.get_text(" ", strip=True).lower()
             href = a["href"].strip()
-            if txt in {"next", "next page", "›", "→", "next »"} or re.search(r'\bnext\b', txt):
+            if txt in {"next", "next page", "›", "→", "next »"} or re.search(r'^\s*next\s*$', txt, re.I):
                 return urljoin(current_url, href)
+
+        # Priority 2: Check ?page=curr_p + 1 or numbered links
+        for a in soup.find_all("a", href=True):
+            href = a["href"].strip()
+            txt = a.get_text(" ", strip=True)
             if "?page=" in href or "&page=" in href:
                 m = re.search(r'[?&]page=(\d+)', href)
-                if m:
-                    curr_m = re.search(r'[?&]page=(\d+)', current_url)
-                    curr_p = int(curr_m.group(1)) if curr_m else 1
-                    if int(m.group(1)) == curr_p + 1:
-                        return urljoin(current_url, href)
+                if m and int(m.group(1)) == curr_p + 1:
+                    return urljoin(current_url, href)
+            if txt.isdigit() and int(txt) == curr_p + 1:
+                return urljoin(current_url, href)
+
         return None
 
     def extract_job_from_html(self, html: str, url: str, default_company: str = "Company Name Hidden") -> Optional[ExtractedJob]:
@@ -337,26 +357,34 @@ class FindRemoteAccountingJobsScraper(BaseScraper):
             },
         )
 
-    async def scrape(self, url: str, job_limit: Optional[int] = None, **kwargs: Any) -> List[ExtractedJob]:
-        """Main scraping entry point with multi-page traversal and semaphore detail parsing."""
+    async def scrape(self, url: str, job_limit: Optional[int] = None, source_id: Optional[int] = None, **kwargs: Any) -> List[ExtractedJob]:
+        """Main scraping entry point with multi-page traversal, cancellation tracking, and semaphore detail parsing."""
         await self.polite_delay()
 
         parsed = urlparse(url)
         # Normalize start URL to catalog endpoint
-        if parsed.path in ["", "/"]:
+        if parsed.path.rstrip("/") in ["", "/"]:
             start_url = f"{parsed.scheme}://{parsed.netloc}/jobs"
         else:
             start_url = url
 
         discovered_urls: List[str] = []
         current_url: Optional[str] = start_url
-        max_pages = 5 if not job_limit or job_limit <= 50 else min(25, (job_limit // 10) + 3)
+        max_pages = max(1, (job_limit // 20) + 2) if job_limit else 50
         visited_pages: Set[str] = set()
 
-        for _ in range(max_pages):
-            if not current_url or current_url in visited_pages:
+        from app.core.telemetry import TelemetryTracker
+
+        page_num = 0
+        while current_url and page_num < max_pages:
+            if source_id and TelemetryTracker.is_stopped(source_id):
+                logger.info("Scrape cancelled by user for source_id=%s", source_id)
+                break
+
+            if current_url in visited_pages:
                 break
             visited_pages.add(current_url)
+            page_num += 1
 
             status, html = await self._fetch_html(current_url)
             if status != 200 or not html:
@@ -373,10 +401,33 @@ class FindRemoteAccountingJobsScraper(BaseScraper):
                 if u not in discovered_urls:
                     discovered_urls.append(u)
 
+            if source_id:
+                await TelemetryTracker.update_progress(
+                    run_id=kwargs.get("run_id") or str(source_id),
+                    source_id=source_id,
+                    source_name="Find Remote Accounting Jobs",
+                    status="RUNNING",
+                    elapsed_seconds=0,
+                    pages_scanned=page_num,
+                    current_job_title=f"Discovered {len(discovered_urls)} positions on page {page_num}...",
+                    jobs_discovered=len(discovered_urls),
+                    jobs_matching=0,
+                    jobs_new=0,
+                    jobs_duplicate=0,
+                )
+
             if job_limit and len(discovered_urls) >= job_limit:
                 break
 
-            current_url = self.extract_next_page(html, current_url)
+            next_url = self.extract_next_page(html, current_url)
+            # Fallback if on catalog without explicit next link: increment page query
+            if not next_url and "/jobs" in current_url and len(page_job_urls) > 0:
+                curr_m = re.search(r'[?&]page=(\d+)', current_url)
+                curr_p = int(curr_m.group(1)) if curr_m else 1
+                base_clean = current_url.split("?")[0]
+                next_url = f"{base_clean}?page={curr_p + 1}"
+
+            current_url = next_url
 
         target_urls = discovered_urls[:job_limit] if job_limit else discovered_urls
 
@@ -384,6 +435,8 @@ class FindRemoteAccountingJobsScraper(BaseScraper):
         sem = asyncio.Semaphore(5)
 
         async def _fetch_one(detail_url: str) -> Optional[ExtractedJob]:
+            if source_id and TelemetryTracker.is_stopped(source_id):
+                return None
             async with sem:
                 st, d_html = await self._fetch_html(detail_url)
                 if st == 200 and d_html:

@@ -7,18 +7,35 @@
 let currentDetection = null;
 let activeJobs = [];
 let currentTabId = null;
+let currentTabUrl = "";
+let currentTabDomain = "";
 let currentPagination = null;
 let availableSources = [];
 
 document.addEventListener("DOMContentLoaded", async () => {
   initElements();
   bindEvents();
+  await initActiveTab();
   await loadStats();
   await checkBackend();
   await loadAvailableSources();
   await scanCurrentTab();
+  await checkRunnerStatus();
   await checkQueueStatus();
 });
+
+async function initActiveTab() {
+  try {
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tabs && tabs.length > 0) {
+      currentTabId = tabs[0].id;
+      currentTabUrl = tabs[0].url || "";
+      try {
+        currentTabDomain = new URL(currentTabUrl).hostname;
+      } catch (_) {}
+    }
+  } catch (_) {}
+}
 
 // UI Elements Map
 let els = {};
@@ -45,6 +62,7 @@ function initElements() {
     paginationBadge: document.getElementById("paginationBadge"),
     loadNextPageBtn: document.getElementById("loadNextPageBtn"),
     toggleRunnerBtn: document.getElementById("toggleRunnerBtn"),
+    targetJobsInput: document.getElementById("popupTargetJobs"),
     paginationProgress: document.getElementById("paginationProgress"),
     paginationProgressText: document.getElementById("paginationProgressText"),
     // Source Selector
@@ -158,27 +176,36 @@ function renderDetectionResults(data) {
     "json-ld": "JSON-LD (Level 1)",
     "ats-specific": "ATS Selector (Level 1)",
     "generic-dom": "Generic DOM (Level 2)",
+    "split-view-master-detail": "Split-View (Level 2)",
     "ai-fallback": "AI Candidate (Level 3)"
   };
   els.strategyBadge.innerText = stratNames[data.strategy] || data.strategy;
-  els.pageTypeBadge.innerText = data.page_type === "detail" ? "Single Job" : "Job List";
+  els.pageTypeBadge.innerText = data.page_label || (data.page_type === "detail" ? "Single Job" : "Job List");
 
   activeJobs = data.jobs || [];
   els.detectedCount.innerText = activeJobs.length;
 
-  // Handle Pagination Detection
-  if (data.pagination && data.pagination.has_pagination) {
-    currentPagination = data.pagination;
+  // Handle Pagination & Auto-Runner Bar
+  const isSplitView = data.page_type === "split_view" || data.strategy === "split-view-master-detail";
+  const hasPagination = data.pagination && data.pagination.has_pagination;
+
+  if (isSplitView || hasPagination || activeJobs.length >= 2) {
     els.paginationBar.classList.remove("hidden");
-    const totalPagesStr = data.pagination.total_pages ? `of ~${data.pagination.total_pages}` : "";
-    els.paginationInfoText.innerText = `Page ${data.pagination.current_page || 1} ${totalPagesStr} detected`;
-    els.paginationBadge.innerText = data.pagination.type === "load_more_button" ? "Load More" : "Multi-Page";
-    if (data.pagination.type === "load_more_button") {
-      els.loadNextPageBtn.innerText = "▶ Click Show More";
-      els.autoPaginateBtn.innerText = "⚡ Auto-Load (5x)";
+    if (isSplitView) {
+      els.paginationInfoText.innerText = "Split-View: Clicks cards on left, scrapes full details on right";
+      els.paginationBadge.innerText = "Master/Detail";
+      els.loadNextPageBtn.style.display = "none";
+    } else if (hasPagination) {
+      currentPagination = data.pagination;
+      els.loadNextPageBtn.style.display = "inline-flex";
+      const totalPagesStr = data.pagination.total_pages ? `of ~${data.pagination.total_pages}` : "";
+      els.paginationInfoText.innerText = `Page ${data.pagination.current_page || 1} ${totalPagesStr} detected`;
+      els.paginationBadge.innerText = data.pagination.type === "load_more_button" ? "Load More" : "Multi-Page";
+      els.loadNextPageBtn.innerText = data.pagination.type === "load_more_button" ? "▶ Click Show More" : "▶ Next Page (+)";
     } else {
-      els.loadNextPageBtn.innerText = "▶ Next Page (+)";
-      els.autoPaginateBtn.innerText = "⚡ Auto-Harvest (5 Pages)";
+      els.loadNextPageBtn.style.display = "none";
+      els.paginationInfoText.innerText = "Continuous Scroll & Harvest Catalog";
+      els.paginationBadge.innerText = "Auto-Scroll";
     }
   } else {
     currentPagination = null;
@@ -334,6 +361,24 @@ async function handleLoadNextPage() {
 
 let isRunnerRunning = false;
 
+async function checkRunnerStatus() {
+  if (!currentTabId) return;
+  chrome.tabs.sendMessage(currentTabId, { type: "GET_RUNNER_STATUS" }, (res) => {
+    if (chrome.runtime.lastError || !res) return;
+    if (res.state === "RUNNING") {
+      isRunnerRunning = true;
+      els.toggleRunnerBtn.innerText = "⏸ Pause Scraping";
+      els.toggleRunnerBtn.style.background = "#f59e0b";
+      els.paginationProgress.classList.remove("hidden");
+      els.paginationProgressText.innerText = `Auto-Scraper running (Page ${res.pageCount || 1}, ${res.totalCaptured || 0} jobs)...`;
+    } else if (res.state === "PAUSED") {
+      isRunnerRunning = false;
+      els.toggleRunnerBtn.innerText = "▶ Resume Auto-Scrape";
+      els.toggleRunnerBtn.style.background = "#4f46e5";
+    }
+  });
+}
+
 async function handleToggleRunner() {
   if (!currentTabId) return;
 
@@ -346,14 +391,36 @@ async function handleToggleRunner() {
       showToast("⏸ Auto-scrape paused.", "success");
     });
   } else {
-    chrome.tabs.sendMessage(currentTabId, { type: "START_AUTO_RUNNER" }, (res) => {
+    // Resolve Target Source / Company
+    const selectedSourceVal = els.sourceSelect.value;
+    let sourceId = null;
+    let customSourceName = null;
+    if (selectedSourceVal === "new") {
+      customSourceName = els.newSourceNameInput.value.trim() || null;
+    } else if (selectedSourceVal !== "auto") {
+      sourceId = parseInt(selectedSourceVal, 10);
+      const matched = availableSources.find(s => s.id === sourceId);
+      if (matched) {
+        customSourceName = matched.custom_name || matched.name;
+      }
+    }
+
+    const targetLimit = els.targetJobsInput ? (parseInt(els.targetJobsInput.value, 10) || 200) : 200;
+
+    chrome.tabs.sendMessage(currentTabId, {
+      type: "START_AUTO_RUNNER",
+      source_id: sourceId,
+      custom_source_name: customSourceName,
+      target_page_limit: 1000,
+      max_jobs_target: targetLimit
+    }, (res) => {
       if (res && res.success) {
         isRunnerRunning = true;
         els.toggleRunnerBtn.innerText = "⏸ Pause Scraping";
         els.toggleRunnerBtn.style.background = "#f59e0b";
         els.paginationProgress.classList.remove("hidden");
         els.paginationProgressText.innerText = "Auto-Scraper running continuously on page...";
-        showToast("▶ Auto-scraper started! Running on page.", "success");
+        showToast("▶ Auto-scraper started! Running across pages.", "success");
       } else {
         showToast(`Failed to start runner: ${res?.error || "Unknown"}`, "error");
       }
@@ -388,24 +455,46 @@ function appendJobs(newJobs, nextPagination) {
 // --- Source Selection Handlers ---
 
 async function loadAvailableSources() {
-  chrome.runtime.sendMessage({ type: "GET_SOURCES" }, (res) => {
-    if (res && res.success && res.sources) {
-      availableSources = res.sources;
-      const currentVal = els.sourceSelect.value;
-      els.sourceSelect.innerHTML = `
-        <option value="auto">Auto-Detect (Current Domain)</option>
-        <option value="new">+ Create New Source / Company...</option>
-      `;
-      availableSources.forEach(s => {
-        const opt = document.createElement("option");
-        opt.value = String(s.id);
-        opt.innerText = `${s.name} (${s.domain || "custom"})`;
-        els.sourceSelect.appendChild(opt);
-      });
-      if (currentVal && Array.from(els.sourceSelect.options).some(o => o.value === currentVal)) {
-        els.sourceSelect.value = currentVal;
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage({ type: "GET_SOURCES" }, (res) => {
+      if (res && res.success && res.sources) {
+        availableSources = res.sources;
+        const currentVal = els.sourceSelect.value;
+        els.sourceSelect.innerHTML = `
+          <option value="auto">Auto-Detect (Current Domain)</option>
+          <option value="new">+ Create New Source / Company...</option>
+        `;
+
+        let autoMatchedId = null;
+        const cleanHost = (currentTabDomain || "").toLowerCase().replace(/^www\./, "");
+
+        availableSources.forEach(s => {
+          const opt = document.createElement("option");
+          opt.value = String(s.id);
+          const displayName = s.custom_name || s.name || "Unnamed Source";
+          opt.innerText = `${displayName} (${s.domain || "custom"})`;
+          els.sourceSelect.appendChild(opt);
+
+          // Auto-match if this source belongs to current site
+          if (!autoMatchedId && cleanHost) {
+            const sDomain = (s.domain || "").toLowerCase().replace(/^www\./, "");
+            if (sDomain && (cleanHost === sDomain || cleanHost.includes(sDomain) || sDomain.includes(cleanHost))) {
+              autoMatchedId = String(s.id);
+            } else if (s.url && (currentTabUrl.includes(s.url) || s.url.includes(cleanHost))) {
+              autoMatchedId = String(s.id);
+            }
+          }
+        });
+
+        // Pre-select matching existing source name so user sees it right away!
+        if (currentVal && currentVal !== "auto" && Array.from(els.sourceSelect.options).some(o => o.value === currentVal)) {
+          els.sourceSelect.value = currentVal;
+        } else if (autoMatchedId) {
+          els.sourceSelect.value = autoMatchedId;
+        }
       }
-    }
+      resolve();
+    });
   });
 }
 

@@ -7,6 +7,7 @@ from app.core.config import settings
 # In-memory store fallback for zero-dependency standalone execution
 _IN_MEMORY_TELEMETRY: Dict[str, Dict[str, Any]] = {}
 _ACTIVE_RUNS: Dict[str, Dict[str, Any]] = {}
+_STOP_REQUESTS: set = set()
 
 
 class TelemetryTracker:
@@ -89,3 +90,19 @@ class TelemetryTracker:
     @classmethod
     async def list_active_runs(cls) -> List[Dict[str, Any]]:
         return list(_ACTIVE_RUNS.values())
+
+    @classmethod
+    def request_stop(cls, identifier: Any) -> None:
+        """Flags a source_id or run_id to stop execution."""
+        _STOP_REQUESTS.add(str(identifier))
+
+    @classmethod
+    def is_stopped(cls, identifier: Any) -> bool:
+        """Checks if a stop has been requested for a source_id or run_id."""
+        return str(identifier) in _STOP_REQUESTS
+
+    @classmethod
+    def clear_stop(cls, identifier: Any) -> None:
+        """Clears the stop flag when starting a fresh run."""
+        _STOP_REQUESTS.discard(str(identifier))
+

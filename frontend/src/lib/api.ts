@@ -125,6 +125,10 @@ export const api = {
       `/sources/${id}/run${keyword_query ? `?keyword_query=${encodeURIComponent(keyword_query)}` : ""}`,
       { method: "POST" }
     ),
+  stopScrape: (id: number) =>
+    fetcher<{ message: string; source_id: number }>(`/sources/${id}/stop`, {
+      method: "POST",
+    }),
   getActiveRuns: () => fetcher<LiveProgress[]>("/sources/active-runs"),
   getLiveProgress: (runId: string) => fetcher<LiveProgress>(`/sources/runs/${runId}/live-progress`),
 

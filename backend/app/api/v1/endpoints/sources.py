@@ -365,3 +365,29 @@ async def trigger_source_scrape(
         "last_run_at": source.last_run_at.isoformat() if source.last_run_at else None,
     }
 
+
+@router.post("/{source_id}/stop")
+async def stop_source_scrape(
+    source_id: int,
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    """Sends a cancellation request to pause or stop a currently running scrape."""
+    source = await db.get(Source, source_id)
+    if not source:
+        raise HTTPException(status_code=404, detail="Source not found.")
+
+    # Register in-memory cancellation flag
+    TelemetryTracker.request_stop(source_id)
+
+    # Immediately mark source as PAUSED in database
+    source.current_status = SourceCurrentStatus.PAUSED
+    await db.commit()
+    await db.refresh(source)
+
+    return {
+        "status": "stopping",
+        "message": f"Stop request sent for source '{source.custom_name or source.name}'. Current status set to PAUSED.",
+        "source_id": source.id,
+    }
+
+

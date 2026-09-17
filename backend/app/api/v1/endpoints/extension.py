@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.ai_client import AIClientService, DEFAULT_WORKSPACE_ID
@@ -19,6 +19,7 @@ from app.models.job import Job
 from app.models.source import ATSType, ScraperType, Source
 from app.scrapers.base import ExtractedJob
 from app.scrapers.deduplicator import upsert_canonical_job
+from app.scrapers.detector import SourceDetector
 from app.services.ai_enricher import AIEnrichmentService, classify_job_deterministic
 from app.services.description_hydrator import DescriptionHydrationService
 
@@ -28,6 +29,7 @@ router = APIRouter()
 
 
 # --- Pydantic Schemas ---
+
 
 class ExtensionSourceInfo(BaseModel):
     url: str
@@ -115,15 +117,22 @@ async def get_extension_sources(
     target_ws = workspace_id or DEFAULT_WORKSPACE_ID
     query = (
         select(Source)
-        .where(Source.workspace_id == target_ws)
-        .order_by(Source.name.asc())
+        .where(or_(Source.workspace_id == target_ws, Source.workspace_id.is_(None)))
+        .order_by(Source.created_at.desc())
     )
     result = await db.execute(query)
     sources = result.scalars().all()
+    if not sources:
+        # Fallback query all sources regardless of workspace
+        fallback_res = await db.execute(select(Source).order_by(Source.created_at.desc()))
+        sources = fallback_res.scalars().all()
+
     return [
         {
             "id": s.id,
-            "name": s.name,
+            "name": s.custom_name or s.name,
+            "raw_name": s.name,
+            "custom_name": s.custom_name,
             "domain": s.domain,
             "url": s.url,
         }
@@ -211,20 +220,23 @@ async def ingest_jobs_from_extension(
         source_res = await db.execute(
             select(Source).where(
                 Source.id == req.source_id,
-                Source.workspace_id == target_ws
+                or_(Source.workspace_id == target_ws, Source.workspace_id.is_(None)),
             )
         )
         source = source_res.scalar_one_or_none()
+        if not source:
+            fallback_res = await db.execute(select(Source).where(Source.id == req.source_id))
+            source = fallback_res.scalar_one_or_none()
 
     # 2. Custom source / company name created from extension
     if not source and req.custom_source_name and req.custom_source_name.strip():
         custom_name = req.custom_source_name.strip()
         custom_query = select(Source).where(
-            Source.workspace_id == target_ws,
-            Source.name == custom_name,
+            or_(Source.workspace_id == target_ws, Source.workspace_id.is_(None)),
+            or_(Source.name == custom_name, Source.custom_name == custom_name),
         )
         custom_res = await db.execute(custom_query)
-        source = custom_res.scalar_one_or_none()
+        source = custom_res.scalars().first()
         if not source:
             # Check if url is already taken by another source
             url_check = await db.execute(
@@ -233,17 +245,22 @@ async def ingest_jobs_from_extension(
             existing_by_url = url_check.scalar_one_or_none()
             if existing_by_url:
                 existing_by_url.name = custom_name
+                existing_by_url.custom_name = custom_name
                 source = existing_by_url
                 await db.commit()
                 await db.refresh(source)
             else:
+                detected_ats = SourceDetector.detect_ats_from_url(req.source.url)
+                ats_type = detected_ats if detected_ats != ATSType.UNKNOWN else ATSType.GENERIC
+                scraper_type = ScraperType.ATS if ats_type != ATSType.GENERIC else ScraperType.GENERIC
                 source = Source(
                     name=custom_name,
+                    custom_name=custom_name,
                     url=req.source.url,
                     domain=domain,
                     workspace_id=target_ws,
-                    scraper_type=ScraperType.GENERIC,
-                    ats_type=ATSType.GENERIC,
+                    scraper_type=scraper_type,
+                    ats_type=ats_type,
                     is_auto_fetch_enabled=False,
                     is_ai_enabled=True,
                 )
@@ -251,31 +268,37 @@ async def ingest_jobs_from_extension(
                 await db.commit()
                 await db.refresh(source)
 
-    # 3. Fallback: match by exact URL or Browser Capture: domain
+    # 3. Fallback: match existing source by domain or URL
+    if not source and domain and domain != "web-capture":
+        domain_query = (
+            select(Source)
+            .where(
+                or_(Source.domain == domain, Source.url.contains(domain)),
+                or_(Source.workspace_id == target_ws, Source.workspace_id.is_(None)),
+            )
+            .order_by(Source.created_at.desc())
+        )
+        domain_res = await db.execute(domain_query)
+        source = domain_res.scalars().first()
+
     if not source:
         source_query = select(Source).where(
-            Source.workspace_id == target_ws,
             Source.url == req.source.url,
         )
         source_res = await db.execute(source_query)
-        source = source_res.scalar_one_or_none()
+        source = source_res.scalars().first()
 
     if not source:
-        domain_query = select(Source).where(
-            Source.workspace_id == target_ws,
-            Source.name == f"Browser Capture: {domain}",
-        )
-        domain_res = await db.execute(domain_query)
-        source = domain_res.scalar_one_or_none()
-
-    if not source:
+        detected_ats = SourceDetector.detect_ats_from_url(req.source.url)
+        ats_type = detected_ats if detected_ats != ATSType.UNKNOWN else ATSType.GENERIC
+        scraper_type = ScraperType.ATS if ats_type != ATSType.GENERIC else ScraperType.GENERIC
         source = Source(
             name=f"Browser Capture: {domain}",
             url=req.source.url,
             domain=domain,
             workspace_id=target_ws,
-            scraper_type=ScraperType.GENERIC,
-            ats_type=ATSType.GENERIC,
+            scraper_type=scraper_type,
+            ats_type=ats_type,
             is_auto_fetch_enabled=False,
             is_ai_enabled=True,
         )
@@ -287,6 +310,7 @@ async def ingest_jobs_from_extension(
     duplicate_count = 0
     failed_count = 0
     job_ids: List[int] = []
+    needs_hydration_ids: List[int] = []
 
     for item in req.jobs:
         try:
@@ -329,14 +353,10 @@ async def ingest_jobs_from_extension(
                         )
                     )
 
-            # Optional AI enrichment in background
-            if req.trigger_ai_enrichment:
-                background_tasks.add_task(
-                    AIEnrichmentService.enrich_and_save_job,
-                    db=db,
-                    job_id=job.id,
-                    workspace_id=target_ws,
-                )
+            # Collect for description hydration if missing or short
+            if not job.description_markdown or len(job.description_markdown.strip()) < 100:
+                if job.id not in needs_hydration_ids:
+                    needs_hydration_ids.append(job.id)
 
         except Exception as e:
             logger.error(f"Error ingesting job '{item.title}': {e}", exc_info=True)
@@ -344,11 +364,11 @@ async def ingest_jobs_from_extension(
 
     await db.commit()
 
-    # Automatically trigger background description hydration for newly ingested jobs
-    if job_ids:
+    # Automatically trigger background description hydration for newly ingested jobs needing descriptions
+    if needs_hydration_ids:
         background_tasks.add_task(
             DescriptionHydrationService.hydrate_jobs_background,
-            job_ids=job_ids,
+            job_ids=needs_hydration_ids,
         )
 
     msg = f"Processed {len(req.jobs)} jobs: {created_count} created, {duplicate_count} duplicates"

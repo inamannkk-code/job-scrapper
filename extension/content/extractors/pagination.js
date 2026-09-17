@@ -17,6 +17,11 @@ window.JobPaginationDetector = {
       "a.next",
       "a.next-page",
       "a.pagination-next",
+      ".paginator__item--next a",
+      ".paginator a.paginator__link[rel='next']",
+      "a.paginator__link--next",
+      "nav.paginator a[rel='next']",
+      "ul.paginator a[rel='next']",
       "a[aria-label*='next' i]",
       "a[title*='next' i]",
       ".pagination a.next",
@@ -88,8 +93,8 @@ window.JobPaginationDetector = {
       }
     }
 
-    // 4. Check for URL Pattern Heuristics (e.g. /page-2/ or ?page=2)
-    const nextRegex = new RegExp(`(?:/page-${targetNextPage}/|[?&]p(?:age)?=${targetNextPage}\\b)`, "i");
+    // 4. Check for URL Pattern Heuristics (e.g. /page-2/, /jobs/2/, or ?page=2)
+    const nextRegex = new RegExp(`(?:/page[-/]${targetNextPage}/?|[?&]p(?:age)?=${targetNextPage}\\b|/jobs/${targetNextPage}/?)`, "i");
     for (const a of allLinks) {
       const rawHref = a.getAttribute("href") || a.href || "";
       if (nextRegex.test(rawHref)) {
@@ -126,6 +131,32 @@ window.JobPaginationDetector = {
         };
       }
     }
+
+    // 6. Check for Root / Landing Page transition to Full Catalog (e.g. / -> /jobs)
+    try {
+      const urlObj = new URL(pageUrl);
+      if (urlObj.pathname === "/" || urlObj.pathname === "") {
+        for (const a of allLinks) {
+          const rawHref = a.getAttribute("href") || a.href || "";
+          const txt = (a.innerText || a.textContent || "").trim().toLowerCase();
+          const abs = this.toAbsoluteUrl(rawHref, pageUrl);
+          if (
+            abs !== pageUrl &&
+            (/\/(?:jobs|careers|positions|browse-jobs|all-jobs)\/?$/i.test(abs) ||
+             /browse\s+all|view\s+all\s+jobs|all\s+remote\s+jobs/i.test(txt))
+          ) {
+            return {
+              has_pagination: true,
+              type: "url_next",
+              next_url: abs,
+              current_page: 1,
+              total_pages: totalPages || 2,
+              label: (a.innerText || "Browse All Jobs").trim()
+            };
+          }
+        }
+      }
+    } catch (_) {}
 
     return {
       has_pagination: false,

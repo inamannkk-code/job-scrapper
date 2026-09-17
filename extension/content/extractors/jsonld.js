@@ -2,9 +2,10 @@
  * Level 1: Structured JSON-LD Schema.org / JobPosting Extractor
  */
 window.JsonLdExtractor = {
-  extract: function () {
+  extract: function (rootDoc = document) {
+    const doc = rootDoc || document;
     const jobs = [];
-    const scripts = document.querySelectorAll('script[type="application/ld+json"]');
+    const scripts = doc.querySelectorAll('script[type="application/ld+json"]');
 
     scripts.forEach(script => {
       try {

@@ -64,6 +64,13 @@
             ▶ Play Auto-Scrape
           </button>
         </div>
+        <div class="runner-target-row" style="display: flex; align-items: center; justify-content: space-between; margin-top: 8px; font-size: 11px; color: #64748b;">
+          <label for="popupTargetJobs">🎯 Stop after jobs:</label>
+          <div style="display: flex; align-items: center; gap: 4px;">
+            <input type="number" id="popupTargetJobs" min="1" max="10000" value="200" style="width: 58px; padding: 2px 6px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; text-align: right;">
+            <span>jobs</span>
+          </div>
+        </div>
         <div id="paginationProgress" class="pagination-progress hidden">
           <div class="spinner small"></div>
           <span id="paginationProgressText">Harvesting next page...</span>

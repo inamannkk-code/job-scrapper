@@ -28,6 +28,7 @@ import {
   Hash,
   ShieldAlert,
   AlertTriangle,
+  Pause,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -918,6 +919,23 @@ export function URLAnalyzer() {
             >
               Close & Stay
             </Button>
+            {createdSourceInfo?.id && !scrapeSuccess && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={async () => {
+                  try {
+                    await api.stopScrape(Number(createdSourceInfo.id));
+                  } catch (e) {
+                    console.error("Failed to stop scrape:", e);
+                  }
+                }}
+                className="text-xs h-8 border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 gap-1"
+              >
+                <Pause className="h-3 w-3 text-amber-600 fill-amber-600" />
+                Pause / Stop Scrape
+              </Button>
+            )}
             <div className="flex gap-2">
               <Button
                 variant="secondary"

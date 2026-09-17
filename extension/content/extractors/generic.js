@@ -186,6 +186,29 @@ window.GenericExtractor = {
       }
     }
 
+    // Fallback 2: If card has clean informative text lines beyond title and meta, use as card summary
+    if (!description && searchScope) {
+      const cardLines = (searchScope.innerText || "")
+        .split("\n")
+        .map(l => l.trim())
+        .filter(l => l.length > 3 && l !== rawTitle && l !== company && l !== location && (!salary || !l.includes(salary)));
+      if (cardLines.length > 0) {
+        description = cardLines.join(" • ");
+      }
+    }
+
+    // Employment type detection
+    let employmentType = null;
+    if (/full[\s-]time/i.test(cardText)) {
+      employmentType = "Full-time";
+    } else if (/part[\s-]time/i.test(cardText)) {
+      employmentType = "Part-time";
+    } else if (/contract(?:or)?|freelance|temporary|temp\b/i.test(cardText)) {
+      employmentType = "Contract";
+    } else if (/intern(?:ship)?\b/i.test(cardText)) {
+      employmentType = "Internship";
+    }
+
     return {
       title: rawTitle,
       company: company,
@@ -194,6 +217,7 @@ window.GenericExtractor = {
       job_url: resolvedUrl || link.href,
       description: description,
       remote_type: remoteType,
+      employment_type: employmentType,
       extractor: "generic-dom-cards"
     };
   },
@@ -233,14 +257,44 @@ window.GenericExtractor = {
     const locEl = document.querySelector(".location, [class*='location']");
     const location = locEl ? locEl.innerText.trim() : "Not specified";
 
+    let descText = null;
+    if (descContainer && descContainer.innerText.trim().length > 50) {
+      descText = descContainer.innerText.trim();
+    } else if (window.JobCleaner) {
+      descText = window.JobCleaner.getCleanPageText(document.body);
+    } else {
+      descText = fullText.trim();
+    }
+
+    // Detect salary from detail page
+    let salary = null;
+    const salaryRegex = /(\$|€|£|₹|USD|EUR|GBP|INR)\s?[\d,]+(?:\s*-\s*[\d,]+)?(?:\s*(?:k|K|k\/yr|per year|hourly|p\.a\.|\/hr))?/i;
+    const salaryMatch = fullText.match(salaryRegex);
+    if (salaryMatch) {
+      salary = salaryMatch[0].trim();
+    }
+
+    // Detect employment type from detail page
+    let employmentType = null;
+    if (/full[\s-]time/i.test(fullText)) {
+      employmentType = "Full-time";
+    } else if (/part[\s-]time/i.test(fullText)) {
+      employmentType = "Part-time";
+    } else if (/contract(?:or)?|freelance|temporary|temp\b/i.test(fullText)) {
+      employmentType = "Contract";
+    } else if (/intern(?:ship)?\b/i.test(fullText)) {
+      employmentType = "Internship";
+    }
+
     return {
       title: titleText,
       company: company,
       location: location,
-      salary: null,
+      salary: salary,
       job_url: window.location.href,
-      description: descContainer ? descContainer.innerText.trim().substring(0, 10000) : null,
+      description: descText ? descText.substring(0, 15000) : null,
       remote_type: /remote/i.test(fullText) ? "REMOTE" : "UNKNOWN",
+      employment_type: employmentType,
       extractor: "generic-single-detail"
     };
   }

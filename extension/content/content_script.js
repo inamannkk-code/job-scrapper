@@ -131,7 +131,12 @@
     if (message.type === "START_AUTO_RUNNER") {
       try {
         if (window.JobAutoRunner) {
-          window.JobAutoRunner.start();
+          window.JobAutoRunner.start({
+            sourceId: message.source_id,
+            customSourceName: message.custom_source_name,
+            targetPageLimit: message.target_page_limit || 1000,
+            maxJobsTarget: message.max_jobs_target || 200
+          });
           sendResponse({ success: true, state: window.JobAutoRunner.state });
         } else {
           sendResponse({ success: false, error: "Auto runner not initialized" });

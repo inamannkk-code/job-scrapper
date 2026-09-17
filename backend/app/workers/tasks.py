@@ -108,6 +108,9 @@ async def _async_run_source_scrape(
             jobs_duplicate=0,
         )
 
+        TelemetryTracker.clear_stop(source.id)
+        TelemetryTracker.clear_stop(str(scrape_run.id))
+
         try:
             ats_val = source.ats_type.value if hasattr(source.ats_type, "value") else str(source.ats_type)
             if "jobleads.com" in source.url.lower() or ats_val == "JOBLEADS" or source.ats_type == ATSType.JOBLEADS:
@@ -116,6 +119,12 @@ async def _async_run_source_scrape(
             elif "financejobs.net" in source.url.lower() or ats_val == "FINANCEJOBS" or source.ats_type == ATSType.FINANCEJOBS:
                 from app.scrapers.aggregators.financejobs import FinanceJobsScraper
                 scraper = FinanceJobsScraper(rate_limit_delay=source.rate_limit_delay_seconds)
+            elif "accaglobal.com" in source.url.lower() or ats_val == "ACCA" or source.ats_type == ATSType.ACCA:
+                from app.scrapers.aggregators.acca import AccaGlobalScraper
+                scraper = AccaGlobalScraper(rate_limit_delay=source.rate_limit_delay_seconds)
+            elif "findremoteaccountingjobs.com" in source.url.lower() or ats_val == "FIND_REMOTE_ACCOUNTING_JOBS" or source.ats_type == ATSType.FIND_REMOTE_ACCOUNTING_JOBS:
+                from app.scrapers.findremoteaccountingjobs import FindRemoteAccountingJobsScraper
+                scraper = FindRemoteAccountingJobsScraper(rate_limit_delay=source.rate_limit_delay_seconds)
             else:
                 scraper = SourceDetector.get_scraper_for_type(
                     source.ats_type,
@@ -131,14 +140,18 @@ async def _async_run_source_scrape(
                 extracted_raw: List[ExtractedJob] = await scraper.scrape(
                     source.url,
                     job_limit=job_limit,
+                    source_id=source.id,
                     target_categories=source.target_categories,
                     target_keywords=source.target_keywords,
                 )
             except TypeError:
                 try:
-                    extracted_raw: List[ExtractedJob] = await scraper.scrape(source.url, job_limit=job_limit)
+                    extracted_raw: List[ExtractedJob] = await scraper.scrape(source.url, job_limit=job_limit, source_id=source.id)
                 except TypeError:
-                    extracted_raw: List[ExtractedJob] = await scraper.scrape(source.url)
+                    try:
+                        extracted_raw: List[ExtractedJob] = await scraper.scrape(source.url, job_limit=job_limit)
+                    except TypeError:
+                        extracted_raw: List[ExtractedJob] = await scraper.scrape(source.url)
 
             if job_limit and isinstance(job_limit, int) and job_limit > 0:
                 extracted_raw = extracted_raw[:job_limit]
@@ -162,9 +175,12 @@ async def _async_run_source_scrape(
             # AI enrichment and professional Markdown description formatting
             final_extracted: List[ExtractedJob] = []
             ai_active = bool(source.is_ai_enabled or await AIClientService.is_ai_active(source.workspace_id))
-            if ai_active:
+            if ai_active and not (TelemetryTracker.is_stopped(source.id) or TelemetryTracker.is_stopped(str(scrape_run.id))):
                 sem = asyncio.Semaphore(3)
                 async def _enrich_item(item: ExtractedJob) -> ExtractedJob:
+                    if TelemetryTracker.is_stopped(source.id) or TelemetryTracker.is_stopped(str(scrape_run.id)):
+                        item.description_markdown = clean_markdown_description(item.description_markdown or "", title=item.title)
+                        return item
                     async with sem:
                         try:
                             enriched = await AIEnrichmentService.enrich_job(
@@ -200,7 +216,12 @@ async def _async_run_source_scrape(
             # Deduplication & DB Upsert with real-time ticker
             new_count = 0
             dup_count = 0
+            was_stopped = False
             for idx, job_item in enumerate(filtered_jobs, start=1):
+                if TelemetryTracker.is_stopped(source.id) or TelemetryTracker.is_stopped(str(scrape_run.id)):
+                    was_stopped = True
+                    break
+
                 try:
                     await TelemetryTracker.update_progress(
                         run_id=str(scrape_run.id),
@@ -225,46 +246,62 @@ async def _async_run_source_scrape(
 
             scrape_run.new_count = new_count
             scrape_run.duplicate_count = dup_count
-            scrape_run.status = ScrapeStatus.COMPLETED
             scrape_run.finished_at = datetime.datetime.now(datetime.timezone.utc)
 
-            # Update Source status and health
-            if len(extracted_raw) == 0:
-                if "accountingjobs.ca" in source.url.lower() or "cloudflare" in str(source.url).lower():
-                    source.health_status = HealthStatus.WARNING
-                    scrape_run.error_log = "Blocked by Cloudflare Bot Management / Turnstile (403 Forbidden). Automated crawler could not solve interactive captcha."
+            if was_stopped:
+                scrape_run.status = ScrapeStatus.COMPLETED
+                source.current_status = SourceCurrentStatus.PAUSED
+                await TelemetryTracker.update_progress(
+                    run_id=str(scrape_run.id),
+                    source_id=source.id,
+                    source_name=source_display_name,
+                    status="PAUSED",
+                    elapsed_seconds=int(time.time() - start_time),
+                    pages_scanned=1,
+                    current_job_title="Scrape paused by user",
+                    jobs_discovered=len(extracted_raw),
+                    jobs_matching=len(filtered_jobs),
+                    jobs_new=new_count,
+                    jobs_duplicate=dup_count,
+                )
+            else:
+                scrape_run.status = ScrapeStatus.COMPLETED
+                source.current_status = SourceCurrentStatus.IDLE
+                # Update Source status and health
+                if len(extracted_raw) == 0:
+                    if "accountingjobs.ca" in source.url.lower() or "cloudflare" in str(source.url).lower():
+                        source.health_status = HealthStatus.WARNING
+                        scrape_run.error_log = "Blocked by Cloudflare Bot Management / Turnstile (403 Forbidden). Automated crawler could not solve interactive captcha."
+                    else:
+                        source.health_status = HealthStatus.HEALTHY
                 else:
                     source.health_status = HealthStatus.HEALTHY
-            else:
-                source.health_status = HealthStatus.HEALTHY
 
-            source.current_status = SourceCurrentStatus.IDLE
             source.last_run_at = scrape_run.finished_at
-            
             await db.commit()
 
             # Final progress update
+            final_status = "PAUSED" if was_stopped else "COMPLETED"
             await TelemetryTracker.update_progress(
                 run_id=str(scrape_run.id),
                 source_id=source.id,
                 source_name=source_display_name,
-                status="COMPLETED",
+                status=final_status,
                 elapsed_seconds=int(time.time() - start_time),
                 pages_scanned=1,
-                current_job_title="Completed",
-                jobs_discovered=scrape_run.discovered_count,
-                jobs_matching=scrape_run.matched_count,
+                current_job_title=f"{final_status} ({new_count} new, {dup_count} updated)",
+                jobs_discovered=len(extracted_raw),
+                jobs_matching=len(filtered_jobs),
                 jobs_new=new_count,
                 jobs_duplicate=dup_count,
             )
-
             return {
-                "status": "success",
+                "status": final_status.lower(),
                 "run_id": scrape_run.id,
-                "discovered": scrape_run.discovered_count,
-                "matched": scrape_run.matched_count,
-                "new": scrape_run.new_count,
-                "duplicates": scrape_run.duplicate_count,
+                "discovered": len(extracted_raw),
+                "matched": len(filtered_jobs),
+                "new": new_count,
+                "duplicate": dup_count,
             }
 
         except Exception as exc:

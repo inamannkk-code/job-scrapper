@@ -16,6 +16,7 @@ import {
   Loader2,
   Tag as TagIcon,
   RefreshCw,
+  Pause,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -67,6 +68,15 @@ export default function SourcesPage() {
     }
   };
 
+  const handleStop = async (id: number) => {
+    try {
+      await api.stopScrape(id);
+      loadSources();
+    } catch (err) {
+      alert("Failed to stop scraper.");
+    }
+  };
+
   const handleDelete = async (id: number) => {
     if (!confirm("Are you sure you want to delete this source?")) return;
     try {
@@ -83,6 +93,12 @@ export default function SourcesPage() {
         return (
           <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-300 border-blue-200 animate-pulse flex items-center gap-1">
             <Loader2 className="h-3 w-3 animate-spin" /> RUNNING
+          </Badge>
+        );
+      case "PAUSED":
+        return (
+          <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300 border-amber-200 flex items-center gap-1">
+            <Pause className="h-3 w-3" /> PAUSED
           </Badge>
         );
       case "IDLE":
@@ -252,20 +268,32 @@ export default function SourcesPage() {
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-1.5">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleRun(src.id)}
-                        disabled={runningId === src.id || src.current_status === "RUNNING"}
-                        className="h-8 px-2.5 text-xs gap-1 hover:bg-blue-50 hover:text-blue-600"
-                      >
-                        {runningId === src.id || src.current_status === "RUNNING" ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
-                        ) : (
-                          <Play className="h-3.5 w-3.5 text-blue-600 fill-blue-600" />
-                        )}
-                        Run
-                      </Button>
+                      {src.current_status === "RUNNING" ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleStop(src.id)}
+                          className="h-8 px-2.5 text-xs gap-1 border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300"
+                        >
+                          <Pause className="h-3.5 w-3.5 text-amber-600 fill-amber-600" />
+                          Pause / Stop
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleRun(src.id)}
+                          disabled={runningId === src.id}
+                          className="h-8 px-2.5 text-xs gap-1 hover:bg-blue-50 hover:text-blue-600"
+                        >
+                          {runningId === src.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
+                          ) : (
+                            <Play className="h-3.5 w-3.5 text-blue-600 fill-blue-600" />
+                          )}
+                          Run
+                        </Button>
+                      )}
                       <Button
                         variant="ghost"
                         size="sm"
