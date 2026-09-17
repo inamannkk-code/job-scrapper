@@ -135,7 +135,9 @@
             sourceId: message.source_id,
             customSourceName: message.custom_source_name,
             targetPageLimit: message.target_page_limit || 1000,
-            maxJobsTarget: message.max_jobs_target || 200
+            maxJobsTarget: message.max_jobs_target || 200,
+            category: message.category || "all",
+            keywords: message.keywords || []
           });
           sendResponse({ success: true, state: window.JobAutoRunner.state });
         } else {

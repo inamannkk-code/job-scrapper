@@ -13,6 +13,8 @@ window.JobAutoRunner = {
   customSourceName: null,
   targetPageLimit: 1000,
   maxJobsTarget: 200,
+  category: "all",
+  keywords: [],
   STORAGE_KEY: "job_auto_runner_state",
 
   init: function () {
@@ -28,46 +30,55 @@ window.JobAutoRunner = {
       bottom: 24px;
       right: 24px;
       z-index: 999999;
-      background: #0f172a;
+      background: linear-gradient(145deg, #0f172a 0%, #1e293b 100%);
       color: #f8fafc;
-      padding: 14px 18px;
-      border-radius: 12px;
-      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
+      padding: 14px 16px;
+      border-radius: 14px;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-size: 13px;
       border: 1px solid #334155;
       display: flex;
       flex-direction: column;
-      gap: 9px;
-      min-width: 270px;
-      backdrop-filter: blur(8px);
+      gap: 10px;
+      min-width: 295px;
+      max-width: 340px;
+      backdrop-filter: blur(12px);
       user-select: none;
     `;
 
     const sourceDisplay = this.customSourceName ? ` • ${this.customSourceName}` : "";
+    const filterTag = (this.keywords && this.keywords.length > 0)
+      ? this.keywords.join(", ")
+      : (this.category !== "all" ? this.category : "All Roles");
 
     div.innerHTML = `
       <div style="display: flex; justify-content: space-between; align-items: center;">
-        <span style="font-weight: 700; color: #818cf8; display: flex; align-items: center; gap: 6px;">
+        <span style="font-weight: 800; color: #818cf8; display: flex; align-items: center; gap: 6px; font-size: 13px;">
+          <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981;"></span>
           💼 Job Scraper Runner<small style="color: #94a3b8; font-weight: normal; font-size: 11px;">${sourceDisplay}</small>
         </span>
-        <button id="js-runner-minimize" title="Close runner" style="background: none; border: none; color: #94a3b8; cursor: pointer; font-size: 14px; padding: 0 4px;">✕</button>
+        <button id="js-runner-minimize" title="Close runner" style="background: rgba(255,255,255,0.1); border: none; color: #94a3b8; cursor: pointer; font-size: 13px; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center;">✕</button>
       </div>
 
-      <div id="js-runner-status" style="font-size: 11px; color: #94a3b8; line-height: 1.4;">
+      <div id="js-runner-filter-pill" style="font-size: 10px; font-weight: 700; color: #38bdf8; background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.3); padding: 3px 8px; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; width: fit-content;">
+        🏷️ Filter: ${filterTag}
+      </div>
+
+      <div id="js-runner-status" style="font-size: 11px; color: #cbd5e1; line-height: 1.4; background: rgba(15, 23, 42, 0.6); padding: 6px 10px; border-radius: 6px; border: 1px solid #334155;">
         Ready. Clear Cloudflare if needed, then click Play.
       </div>
 
-      <div style="display: flex; justify-content: space-between; font-size: 11px; color: #cbd5e1; background: #1e293b; padding: 6px 12px; border-radius: 6px;">
-        <span>Page: <strong id="js-runner-page">${this.pageCount}</strong></span>
-        <span>Captured: <strong id="js-runner-count" style="color: #4ade80;">${this.totalJobsCaptured}</strong> / <strong id="js-runner-target-label" style="color: #38bdf8;">${this.maxJobsTarget}</strong></span>
+      <div style="display: flex; justify-content: space-between; font-size: 11px; color: #cbd5e1; background: #0f172a; padding: 6px 12px; border-radius: 6px; border: 1px solid #334155;">
+        <span>Page: <strong id="js-runner-page" style="color: #38bdf8;">${this.pageCount}</strong></span>
+        <span>Captured: <strong id="js-runner-count" style="color: #4ade80;">${this.totalJobsCaptured}</strong> / <strong id="js-runner-target-label" style="color: #818cf8;">${this.maxJobsTarget}</strong></span>
       </div>
 
-      <div style="display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #94a3b8; background: #1e293b; padding: 4px 12px; border-radius: 6px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #94a3b8; background: #0f172a; padding: 4px 12px; border-radius: 6px; border: 1px solid #334155;">
         <span>🎯 Target Jobs:</span>
         <input id="js-runner-target-input" type="number" min="1" max="10000" value="${this.maxJobsTarget}" style="
           width: 65px;
-          background: #0f172a;
+          background: #1e293b;
           border: 1px solid #475569;
           color: #f8fafc;
           border-radius: 4px;
@@ -81,17 +92,18 @@ window.JobAutoRunner = {
         <button id="js-runner-toggle-btn" style="
           flex: 1;
           padding: 8px 12px;
-          background: #4f46e5;
+          background: linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%);
           color: white;
           border: none;
-          border-radius: 6px;
-          font-weight: 600;
+          border-radius: 8px;
+          font-weight: 700;
           cursor: pointer;
           font-size: 12px;
           display: flex;
           align-items: center;
           justify-content: center;
           gap: 6px;
+          box-shadow: 0 4px 12px rgba(79, 70, 229, 0.4);
         ">
           ▶ Start Auto-Scrape
         </button>
@@ -145,34 +157,50 @@ window.JobAutoRunner = {
 
     if (toggleBtn) {
       if (this.state === "RUNNING") {
-        toggleBtn.innerHTML = "⏸ Pause Scraping";
+        toggleBtn.innerText = "⏸ Pause Scraping";
         toggleBtn.style.background = "#f59e0b";
+      } else if (this.state === "PAUSED") {
+        toggleBtn.innerText = "▶ Resume Auto-Scrape";
+        toggleBtn.style.background = "linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%)";
       } else {
-        toggleBtn.innerHTML = "▶ Resume Auto-Scrape";
-        toggleBtn.style.background = "#4f46e5";
+        toggleBtn.innerText = "▶ Start Auto-Scrape";
+        toggleBtn.style.background = "linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%)";
       }
     }
   },
 
-  saveState: async function (active = true) {
-    try {
-      await chrome.storage.local.set({
-        [this.STORAGE_KEY]: {
-          active: active,
-          domain: window.location.hostname,
-          originUrl: window.location.href,
-          pageCount: this.pageCount,
-          totalJobsCaptured: this.totalJobsCaptured,
-          seenJobUrls: Array.from(this.seenJobUrls).slice(-500),
-          sourceId: this.sourceId,
-          customSourceName: this.customSourceName,
-          targetPageLimit: this.targetPageLimit,
-          maxJobsTarget: this.maxJobsTarget
-        }
-      });
-    } catch (e) {
-      console.warn("Failed to persist runner state", e);
-    }
+  matchesKeywordFilter: function (job) {
+    const kwList = [...(this.keywords || [])];
+    if (this.category === "tax_accounting") kwList.push("tax", "accounting", "cpa", "accountant", "bookkeeper", "audit");
+    else if (this.category === "finance") kwList.push("finance", "financial", "banking", "treasury", "analyst");
+    else if (this.category === "audit") kwList.push("audit", "auditor", "compliance", "risk");
+    else if (this.category === "tech") kwList.push("software", "developer", "engineer", "tech");
+    else if (this.category === "data") kwList.push("data", "analytics", "sql", "bi");
+
+    if (kwList.length === 0) return true;
+
+    const text = `${job.title || ""} ${job.company || ""} ${job.location || ""} ${job.description || ""}`.toLowerCase();
+    return kwList.some(kw => text.includes(kw.toLowerCase()));
+  },
+
+  saveState: async function (isRunning) {
+    const stateObj = {
+      state: this.state,
+      pageCount: this.pageCount,
+      totalJobsCaptured: this.totalJobsCaptured,
+      seenJobUrls: Array.from(this.seenJobUrls),
+      sourceId: this.sourceId,
+      customSourceName: this.customSourceName,
+      targetPageLimit: this.targetPageLimit,
+      maxJobsTarget: this.maxJobsTarget,
+      category: this.category,
+      keywords: this.keywords,
+      host: window.location.hostname,
+      domain: window.location.hostname,
+      active: isRunning,
+      updatedAt: Date.now()
+    };
+    await chrome.storage.local.set({ [this.STORAGE_KEY]: stateObj });
   },
 
   checkAndResumeSession: async function () {
@@ -181,7 +209,7 @@ window.JobAutoRunner = {
       const saved = data[this.STORAGE_KEY];
 
       // ONLY restore if runner was active ON THIS EXACT DOMAIN
-      if (saved && saved.active && saved.domain === window.location.hostname) {
+      if (saved && (saved.active || saved.state === "RUNNING") && (saved.domain === window.location.hostname || saved.host === window.location.hostname)) {
         this.pageCount = saved.pageCount || 1;
         this.totalJobsCaptured = saved.totalJobsCaptured || 0;
         this.seenJobUrls = new Set(saved.seenJobUrls || []);
@@ -189,6 +217,8 @@ window.JobAutoRunner = {
         this.customSourceName = saved.customSourceName || null;
         this.targetPageLimit = saved.targetPageLimit || 1000;
         this.maxJobsTarget = saved.maxJobsTarget || 200;
+        this.category = saved.category || "all";
+        this.keywords = saved.keywords || [];
 
         this.init();
         if (this.overlayEl) this.overlayEl.style.display = "flex";
@@ -210,6 +240,8 @@ window.JobAutoRunner = {
     if (options && options.customSourceName) this.customSourceName = options.customSourceName;
     if (options && options.targetPageLimit) this.targetPageLimit = options.targetPageLimit;
     if (options && options.maxJobsTarget) this.maxJobsTarget = options.maxJobsTarget;
+    if (options && options.category) this.category = options.category;
+    if (options && options.keywords) this.keywords = options.keywords;
 
     this.init();
     if (this.overlayEl) this.overlayEl.style.display = "flex";
@@ -247,7 +279,8 @@ window.JobAutoRunner = {
       const isSplit = this.isSplitViewLayout();
       if (isSplit) {
         this.updateUI(`Split-View detected! Scraping cards on left & details on right...`);
-        const splitJobs = await this.scrapeSplitView();
+        const rawSplitJobs = await this.scrapeSplitView();
+        const splitJobs = rawSplitJobs.filter(j => this.matchesKeywordFilter(j));
 
         if (splitJobs.length > 0) {
           this.updateUI(`Ingesting ${splitJobs.length} split-view jobs...`);
@@ -261,7 +294,7 @@ window.JobAutoRunner = {
           this.totalJobsCaptured += splitJobs.length;
           this.updateUI(`✓ Added ${splitJobs.length} jobs (Total: ${this.totalJobsCaptured}/${this.maxJobsTarget}).`);
         } else {
-          this.updateUI(`No new split-view jobs on Page ${this.pageCount}. Checking next page/scroll...`);
+          this.updateUI(`No new matching split-view jobs on Page ${this.pageCount}. Checking next page/scroll...`);
         }
       } else {
         // 3. Regular Card Scrape
@@ -269,7 +302,10 @@ window.JobAutoRunner = {
         const detection = window.JobPageDetector ? window.JobPageDetector.detect() : null;
         const jobs = detection?.jobs || [];
 
-        const newJobs = jobs.filter(j => !this.seenJobUrls.has(j.job_url));
+        const newJobs = jobs
+          .filter(j => !this.seenJobUrls.has(j.job_url))
+          .filter(j => this.matchesKeywordFilter(j));
+
         newJobs.forEach(j => this.seenJobUrls.add(j.job_url));
 
         if (newJobs.length > 0) {
@@ -294,7 +330,7 @@ window.JobAutoRunner = {
           this.updateUI(`Standard crawler found 0 jobs on Page ${this.pageCount}. Invoking AI Smart Extract & Script Generator...`);
           const aiJob = await this.triggerAIExtract();
 
-          if (aiJob && !this.seenJobUrls.has(aiJob.job_url)) {
+          if (aiJob && !this.seenJobUrls.has(aiJob.job_url) && this.matchesKeywordFilter(aiJob)) {
             this.seenJobUrls.add(aiJob.job_url);
             await this.sendJobsToBackend({
               source: { url: window.location.href, domain: window.location.hostname },
@@ -307,7 +343,7 @@ window.JobAutoRunner = {
             this.totalJobsCaptured += 1;
             this.updateUI(`🤖 AI Extracted 1 job & learned new script selectors for ${window.location.hostname}! (Total: ${this.totalJobsCaptured}/${this.maxJobsTarget}).`);
           } else {
-            this.updateUI(`No new jobs on Page ${this.pageCount}. Checking next page...`);
+            this.updateUI(`No new matching jobs on Page ${this.pageCount}. Checking next page...`);
           }
         }
       }
@@ -467,6 +503,28 @@ window.JobAutoRunner = {
         if (clean && clean.length > 120) {
           extractedDesc = clean.substring(0, 20000);
         }
+      }
+
+      // 4. AI Fallback for doubtful / truncated description (< 450 characters)
+      if (!extractedDesc || extractedDesc.length < 450) {
+        try {
+          const aiRes = await new Promise(resolve => {
+            chrome.runtime.sendMessage({
+              type: "AI_EXTRACT",
+              payload: {
+                source_url: url,
+                page_title: doc.title || "",
+                content: (doc.body ? doc.body.innerText : "").substring(0, 15000)
+              }
+            }, res => resolve(res));
+          });
+          if (aiRes && aiRes.success && aiRes.data && aiRes.data.description) {
+            extractedDesc = aiRes.data.description;
+            if (!extractedSalary && aiRes.data.salary) {
+              extractedSalary = aiRes.data.salary;
+            }
+          }
+        } catch (_) {}
       }
 
       return {

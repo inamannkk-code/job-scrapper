@@ -65,6 +65,10 @@ function initElements() {
     targetJobsInput: document.getElementById("popupTargetJobs"),
     paginationProgress: document.getElementById("paginationProgress"),
     paginationProgressText: document.getElementById("paginationProgressText"),
+    // Category & Keyword Filter
+    categorySelect: document.getElementById("popupCategorySelect"),
+    keywordsInput: document.getElementById("popupKeywordsInput"),
+    activeFilterBadge: document.getElementById("activeFilterBadge"),
     // Source Selector
     sourceSelect: document.getElementById("sourceSelect"),
     newSourceNameInput: document.getElementById("newSourceNameInput"),
@@ -112,6 +116,10 @@ function bindEvents() {
   els.loadNextPageBtn.addEventListener("click", handleLoadNextPage);
   els.toggleRunnerBtn.addEventListener("click", handleToggleRunner);
 
+  // Category & Keyword Filter Handlers
+  if (els.categorySelect) els.categorySelect.addEventListener("change", handleFilterChange);
+  if (els.keywordsInput) els.keywordsInput.addEventListener("input", handleFilterChange);
+
   // Source Selector
   els.sourceSelect.addEventListener("change", handleSourceSelectChange);
 
@@ -128,6 +136,51 @@ function bindEvents() {
   if (els.autoDetectBtn) els.autoDetectBtn.addEventListener("click", handleAutoDetectBtnClick);
   els.testConnBtn.addEventListener("click", testBackendConnection);
   els.saveSettingsBtn.addEventListener("click", saveSettings);
+
+  loadFilterSettings();
+}
+
+async function loadFilterSettings() {
+  const data = await chrome.storage.local.get(["filterCategory", "filterKeywords"]);
+  if (els.categorySelect && data.filterCategory) {
+    els.categorySelect.value = data.filterCategory;
+  }
+  if (els.keywordsInput && data.filterKeywords !== undefined) {
+    els.keywordsInput.value = data.filterKeywords;
+  }
+  updateActiveFilterBadge();
+}
+
+async function handleFilterChange() {
+  const cat = els.categorySelect ? els.categorySelect.value : "all";
+  const kw = els.keywordsInput ? els.keywordsInput.value : "";
+  await chrome.storage.local.set({ filterCategory: cat, filterKeywords: kw });
+  updateActiveFilterBadge();
+  if (currentDetection) {
+    renderDetectionResults(currentDetection);
+  }
+}
+
+function updateActiveFilterBadge() {
+  if (!els.activeFilterBadge) return;
+  const cat = els.categorySelect ? els.categorySelect.value : "all";
+  const kw = els.keywordsInput ? els.keywordsInput.value.trim() : "";
+
+  if (cat !== "all" || kw.length > 0) {
+    const parts = [];
+    if (cat !== "all") {
+      const selectedOpt = els.categorySelect.options[els.categorySelect.selectedIndex];
+      parts.push(selectedOpt ? selectedOpt.innerText.split(",")[0] : cat);
+    }
+    if (kw.length > 0) {
+      parts.push(kw);
+    }
+    els.activeFilterBadge.innerText = parts.join(" • ").substring(0, 24);
+    els.activeFilterBadge.className = "filter-badge active";
+  } else {
+    els.activeFilterBadge.innerText = "All Jobs";
+    els.activeFilterBadge.className = "filter-badge";
+  }
 }
 
 // Check Backend Connectivity

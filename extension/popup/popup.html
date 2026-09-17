@@ -85,6 +85,35 @@
         </div>
       </div>
 
+      <!-- Category & Keyword Filter Card -->
+      <div class="filter-card">
+        <div class="filter-header" id="filterHeader">
+          <div class="filter-title">
+            <span class="filter-icon">🏷️</span>
+            <span>Category & Keyword Filter</span>
+          </div>
+          <span id="activeFilterBadge" class="filter-badge">All Jobs</span>
+        </div>
+        <div id="filterBody" class="filter-body">
+          <div class="filter-row">
+            <label for="popupCategorySelect" class="filter-label">Target Industry Category:</label>
+            <select id="popupCategorySelect" class="filter-dropdown">
+              <option value="all">All Categories & Roles</option>
+              <option value="tax_accounting">Tax, Accounting & CPA</option>
+              <option value="finance">Finance, Banking & Treasury</option>
+              <option value="audit">Audit, Risk & Compliance</option>
+              <option value="tech">Software, Tech & Engineering</option>
+              <option value="data">Data Science & Analytics</option>
+              <option value="custom">Custom Keyword Filter</option>
+            </select>
+          </div>
+          <div class="filter-row" style="margin-top: 6px;">
+            <label for="popupKeywordsInput" class="filter-label">Filter Keywords (comma-separated):</label>
+            <input type="text" id="popupKeywordsInput" class="filter-input" placeholder="e.g. Tax, Accounting, Finance, Senior, Remote">
+          </div>
+        </div>
+      </div>
+
       <!-- Target Source / Company Selector -->
       <div class="source-selector-card">
         <label for="sourceSelect" class="source-label">🏢 Target Source / Company:</label>
