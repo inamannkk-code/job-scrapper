@@ -151,5 +151,26 @@ async def test_extension_ingest_with_domain_source_match(client, db_session):
     assert len(matched) == 1
     assert matched[0]["name"] == "Find Remote Accounting Jobs"
 
+@pytest.mark.asyncio
+async def test_extension_site_profile_learning(client):
+    extract_req = {
+        "source_url": "https://customjobsite.com/careers/lead-dev",
+        "page_title": "Lead Software Developer - CustomJobSite",
+        "content": "CustomJobSite is hiring a Lead Software Developer in Chicago, IL. Salary: $170,000. Stack: Python, FastAPI, React.",
+        "html_snippet": "<div class='job-container'><h1 class='job-title'>Lead Software Developer</h1><div class='job-description'>Stack: Python, FastAPI</div></div>",
+        "save_script": True
+    }
 
+    resp = await client.post("/api/v1/extension/ai-extract", json=extract_req)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["title"] is not None
+    assert data["extracted_via"] in ["ai", "deterministic_fallback"]
 
+    # Verify that site-profile endpoint returns saved profile for domain
+    profile_resp = await client.get("/api/v1/extension/site-profile?domain=customjobsite.com")
+    assert profile_resp.status_code == 200
+    profile_data = profile_resp.json()
+    assert profile_data["found"] is True
+    assert profile_data["domain"] == "customjobsite.com"
+    assert "listing" in profile_data["profile"]

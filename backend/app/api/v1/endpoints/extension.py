@@ -12,6 +12,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.site_profile import (
+    DetailProfile,
+    ListingProfile,
+    PaginationProfile,
+    SiteProfile,
+    SiteProfileManager,
+)
 from app.core.ai_client import AIClientService, DEFAULT_WORKSPACE_ID
 from app.core.database import get_db
 from app.models.folder import Folder, job_folders
@@ -73,7 +80,9 @@ class ExtensionAIExtractRequest(BaseModel):
     source_url: str
     page_title: Optional[str] = ""
     content: str
+    html_snippet: Optional[str] = None
     workspace_id: Optional[str] = None
+    save_script: bool = True
 
 
 class ExtensionAIExtractResponse(BaseModel):
@@ -87,6 +96,9 @@ class ExtensionAIExtractResponse(BaseModel):
     apply_url: Optional[str] = None
     confidence_score: float = 1.0
     extracted_via: str = "ai"
+    page_type: Optional[str] = "detail"
+    jobs: Optional[List[ExtensionJobItem]] = None
+    learned_selectors: Optional[Dict[str, Any]] = None
 
 
 # --- Endpoints ---
@@ -385,26 +397,73 @@ async def ingest_jobs_from_extension(
     )
 
 
+@router.get("/site-profile")
+async def get_site_profile(domain: str) -> Dict[str, Any]:
+    """
+    Returns a previously learned/saved site profile (CSS selectors, pagination rules)
+    for a given domain if available. Allows client extensions and server scrapers to
+    reuse fast deterministic selectors without calling AI again.
+    """
+    clean_domain = domain.lower().replace("www.", "").strip()
+    profile = SiteProfileManager.get_profile(clean_domain)
+    if not profile:
+        return {"found": False, "domain": clean_domain, "profile": None}
+
+    return {
+        "found": True,
+        "domain": clean_domain,
+        "profile": {
+            "listing": {
+                "card_selector": profile.listing.card_selector,
+                "title_selector": profile.listing.title_selector,
+                "company_selector": profile.listing.company_selector,
+                "location_selector": profile.listing.location_selector,
+                "salary_selector": profile.listing.salary_selector,
+            },
+            "pagination": {
+                "pagination_type": profile.pagination.pagination_type,
+                "next_selector": profile.pagination.next_selector,
+            },
+            "detail": {
+                "title_selector": profile.detail.title_selector,
+                "description_selector": profile.detail.description_selector,
+                "company_selector": profile.detail.company_selector,
+                "apply_selector": profile.detail.apply_selector,
+            },
+            "last_verified": profile.last_verified,
+        },
+    }
+
+
 @router.post("/ai-extract", response_model=ExtensionAIExtractResponse)
 async def ai_extract_from_text(
     req: ExtensionAIExtractRequest,
 ) -> ExtensionAIExtractResponse:
     """
-    Level 3 AI Fallback: Receives clean relevant page text and returns
-    structured job fields using the backend's active AI provider.
-    Never exposes API keys to the client extension.
+    Level 3 AI Fallback & Site Script Generator: Receives clean relevant page text/HTML,
+    extracts structured job fields, and infers/saves reusable CSS selector profiles
+    so future runs use the learned fast script automatically.
     """
     target_ws = req.workspace_id or DEFAULT_WORKSPACE_ID
     provider = await AIClientService.get_active_provider(target_ws)
 
-    # If provider is active, ask LLM for structured extraction
+    domain = ""
+    try:
+        domain = urlparse(req.source_url).netloc.lower().replace("www.", "").strip()
+    except Exception:
+        domain = ""
+
+    html_context = f"\nHTML Snippet:\n{req.html_snippet[:4000]}" if req.html_snippet else ""
+
+    # If provider is active, ask LLM for structured extraction & selector inference
     if provider:
-        prompt = f"""You are an expert job posting parser. Extract structured job details from the following webpage text.
+        prompt = f"""You are an expert job posting parser and web scraper engineer. Extract structured job details and infer CSS selectors from the following page content.
 Page Title: {req.page_title or 'Job Posting'}
 Source URL: {req.source_url}
 
-Content:
+Text Content:
 {req.content[:6000]}
+{html_context}
 
 Return a valid JSON object matching EXACTLY this schema:
 {{
@@ -415,12 +474,19 @@ Return a valid JSON object matching EXACTLY this schema:
   "employment_type": "Full-time | Part-time | Contract | Internship | null",
   "remote_type": "REMOTE | HYBRID | ONSITE | UNKNOWN",
   "description": "Clean summary and responsibilities in markdown bullet points",
-  "apply_url": "Direct application URL or link if found in text, else '{req.source_url}'"
+  "apply_url": "Direct application URL or link if found in text, else '{req.source_url}'",
+  "learned_selectors": {{
+    "card_selector": "CSS selector for repeating job cards if listing page, else null",
+    "title_selector": "CSS selector for job title element",
+    "description_selector": "CSS selector for job description body",
+    "company_selector": "CSS selector for company element",
+    "location_selector": "CSS selector for location element",
+    "next_selector": "CSS selector for next page button if applicable, else null"
+  }}
 }}
 """
         try:
-            raw_result = await provider.generate_text(prompt)
-            # Clean markdown codeblocks if wrapped
+            raw_result = await provider.generate_completion(prompt)
             clean_json_str = raw_result.strip()
             if clean_json_str.startswith("```json"):
                 clean_json_str = clean_json_str[7:]
@@ -431,6 +497,34 @@ Return a valid JSON object matching EXACTLY this schema:
             clean_json_str = clean_json_str.strip()
 
             parsed = json.loads(clean_json_str)
+            selectors = parsed.get("learned_selectors") or {}
+
+            # Save learned site profile if domain is valid & save_script is True
+            if req.save_script and domain:
+                try:
+                    profile = SiteProfile(
+                        domain=domain,
+                        listing=ListingProfile(
+                            card_selector=selectors.get("card_selector") or ".job-card, li.job, article",
+                            title_selector=selectors.get("title_selector"),
+                            company_selector=selectors.get("company_selector"),
+                            location_selector=selectors.get("location_selector"),
+                        ),
+                        pagination=PaginationProfile(
+                            pagination_type="selector" if selectors.get("next_selector") else "path",
+                            next_selector=selectors.get("next_selector"),
+                        ),
+                        detail=DetailProfile(
+                            title_selector=selectors.get("title_selector"),
+                            description_selector=selectors.get("description_selector") or ".job-description, main, article",
+                            company_selector=selectors.get("company_selector"),
+                        ),
+                        last_verified=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    )
+                    SiteProfileManager.save_profile(profile)
+                except Exception as save_err:
+                    logger.warning(f"Could not save learned site profile for {domain}: {save_err}")
+
             return ExtensionAIExtractResponse(
                 title=parsed.get("title") or req.page_title or "Extracted Role",
                 company=parsed.get("company") or "Unknown",
@@ -442,6 +536,7 @@ Return a valid JSON object matching EXACTLY this schema:
                 apply_url=parsed.get("apply_url") or req.source_url,
                 confidence_score=0.92,
                 extracted_via="ai",
+                learned_selectors=selectors,
             )
         except Exception as e:
             logger.warning(f"AI extraction failed, falling back to deterministic: {e}")

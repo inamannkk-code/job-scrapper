@@ -46,6 +46,10 @@ backend/exports_storage/
 *.xlsx
 *.csv
 
+# Site profiles runtime data
+backend/app/profiles/site_profiles/*.json
+!backend/app/profiles/site_profiles/.gitkeep
+
 # Never ignore frontend source code
 !frontend/src/lib/**
 !frontend/src/app/(dashboard)/exports/**

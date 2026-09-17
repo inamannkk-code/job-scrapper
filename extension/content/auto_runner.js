@@ -290,7 +290,25 @@ window.JobAutoRunner = {
           this.totalJobsCaptured += newJobs.length;
           this.updateUI(`✓ Added ${newJobs.length} jobs (Total: ${this.totalJobsCaptured}/${this.maxJobsTarget}).`);
         } else {
-          this.updateUI(`No new jobs on Page ${this.pageCount}. Checking next page...`);
+          // Fallback to AI Smart Extract & Site Script Learning when standard extractions fail
+          this.updateUI(`Standard crawler found 0 jobs on Page ${this.pageCount}. Invoking AI Smart Extract & Script Generator...`);
+          const aiJob = await this.triggerAIExtract();
+
+          if (aiJob && !this.seenJobUrls.has(aiJob.job_url)) {
+            this.seenJobUrls.add(aiJob.job_url);
+            await this.sendJobsToBackend({
+              source: { url: window.location.href, domain: window.location.hostname },
+              capture_type: "ai_smart_extract",
+              jobs: [aiJob],
+              source_id: this.sourceId,
+              custom_source_name: this.customSourceName
+            });
+
+            this.totalJobsCaptured += 1;
+            this.updateUI(`🤖 AI Extracted 1 job & learned new script selectors for ${window.location.hostname}! (Total: ${this.totalJobsCaptured}/${this.maxJobsTarget}).`);
+          } else {
+            this.updateUI(`No new jobs on Page ${this.pageCount}. Checking next page...`);
+          }
         }
       }
 
@@ -646,6 +664,61 @@ window.JobAutoRunner = {
            text.includes("verify you are human") ||
            text.includes("cloudflare ray id") ||
            Boolean(document.querySelector("#cf-challenge-running, #challenge-form, #turnstile-wrapper"));
+  },
+
+  triggerAIExtract: async function () {
+    try {
+      const backendUrl = "http://localhost:8000/api/v1/extension/ai-extract";
+      const pageTitle = document.title || "";
+      const sourceUrl = window.location.href;
+      const content = window.JobCleaner ? window.JobCleaner.getCleanPageText(document.body) : (document.body ? document.body.innerText : "");
+      const htmlSnippet = document.body ? document.body.innerHTML.slice(0, 4000) : "";
+
+      const response = await fetch(backendUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          source_url: sourceUrl,
+          page_title: pageTitle,
+          content: content,
+          html_snippet: htmlSnippet,
+          save_script: true
+        })
+      });
+
+      if (!response.ok) return null;
+      const data = await response.json();
+      if (!data || !data.title) return null;
+
+      return {
+        title: data.title,
+        company: data.company || "Unknown",
+        location: data.location || "Not specified",
+        salary: data.salary || null,
+        job_url: data.apply_url || sourceUrl,
+        description: data.description || content.slice(0, 5000),
+        remote_type: data.remote_type || "UNKNOWN",
+        employment_type: data.employment_type || null,
+        extractor: "ai_smart_extract"
+      };
+    } catch (err) {
+      console.warn("AI Smart Extract call failed:", err);
+      return null;
+    }
+  },
+
+  fetchLearnedSiteProfile: async function (domain) {
+    try {
+      const backendUrl = `http://localhost:8000/api/v1/extension/site-profile?domain=${encodeURIComponent(domain)}`;
+      const res = await fetch(backendUrl);
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data && data.found) return data.profile;
+      return null;
+    } catch (err) {
+      console.warn("Could not fetch learned site profile:", err);
+      return null;
+    }
   },
 
   sendJobsToBackend: function (payload) {
