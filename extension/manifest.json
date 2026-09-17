@@ -34,6 +34,7 @@
       "matches": ["<all_urls>"],
       "js": [
         "content/extractors/cleaner.js",
+        "content/extractors/salary.js",
         "content/extractors/jsonld.js",
         "content/extractors/ats.js",
         "content/extractors/generic.js",

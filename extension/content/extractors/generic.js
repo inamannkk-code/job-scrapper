@@ -142,13 +142,8 @@ window.GenericExtractor = {
     }
 
     // Search card for salary
-    let salary = null;
-    const salaryRegex = /(\$|€|£|₹|USD|EUR|GBP|INR)\s?[\d,]+(?:\s*-\s*[\d,]+)?(?:\s*(?:k|K|k\/yr|per year|hourly|p\.a\.|\/hr))?/i;
-    const cardText = searchScope.innerText || "";
-    const salaryMatch = cardText.match(salaryRegex);
-    if (salaryMatch) {
-      salary = salaryMatch[0].trim();
-    }
+    const cardText = searchScope ? (searchScope.innerText || "") : "";
+    let salary = window.SalaryExtractor ? window.SalaryExtractor.extract(searchScope, cardText) : null;
 
     // Remote detection
     let remoteType = "UNKNOWN";
@@ -267,12 +262,7 @@ window.GenericExtractor = {
     }
 
     // Detect salary from detail page
-    let salary = null;
-    const salaryRegex = /(\$|€|£|₹|USD|EUR|GBP|INR)\s?[\d,]+(?:\s*-\s*[\d,]+)?(?:\s*(?:k|K|k\/yr|per year|hourly|p\.a\.|\/hr))?/i;
-    const salaryMatch = fullText.match(salaryRegex);
-    if (salaryMatch) {
-      salary = salaryMatch[0].trim();
-    }
+    let salary = window.SalaryExtractor ? window.SalaryExtractor.extract(descContainer || document.body, fullText) : null;
 
     // Detect employment type from detail page
     let employmentType = null;

@@ -363,11 +363,11 @@ window.JobAutoRunner = {
   },
 
   /**
-   * Enriches missing job descriptions concurrently using the user's active session.
+   * Enriches missing/truncated job descriptions and missing salaries concurrently using active browser session.
    */
   enrichMissingDescriptions: async function (jobs) {
     const needsEnrichment = jobs.filter(j =>
-      (!j.description || j.description.length < 120) &&
+      (!j.description || j.description.length < 450 || !j.salary) &&
       j.job_url &&
       j.job_url.startsWith("http")
     );
@@ -381,9 +381,14 @@ window.JobAutoRunner = {
       const batch = needsEnrichment.slice(i, i + batchSize);
       await Promise.all(batch.map(async (job) => {
         try {
-          const desc = await this.fetchJobDescription(job.job_url);
-          if (desc && desc.length > 50) {
-            job.description = desc;
+          const details = await this.fetchJobDescription(job.job_url);
+          if (details) {
+            if (details.description && details.description.length > (job.description ? job.description.length : 0)) {
+              job.description = details.description;
+            }
+            if (!job.salary && details.salary) {
+              job.salary = details.salary;
+            }
           }
         } catch (e) {
           // Non-blocking fallback
@@ -391,7 +396,7 @@ window.JobAutoRunner = {
       }));
 
       const progress = Math.min(i + batchSize, needsEnrichment.length);
-      this.updateUI(`Fetched descriptions (${progress}/${needsEnrichment.length})...`);
+      this.updateUI(`Fetched full details (${progress}/${needsEnrichment.length})...`);
       await this.sleep(300);
     }
 
@@ -409,6 +414,9 @@ window.JobAutoRunner = {
       const parser = new DOMParser();
       const doc = parser.parseFromString(html, "text/html");
 
+      let extractedDesc = null;
+      let extractedSalary = window.SalaryExtractor ? window.SalaryExtractor.extract(doc.body, doc.body.innerText) : null;
+
       // 1. JSON-LD JobPosting description
       const scripts = doc.querySelectorAll('script[type="application/ld+json"]');
       for (const s of scripts) {
@@ -421,7 +429,8 @@ window.JobAutoRunner = {
               tmp.innerHTML = item.description;
               const clean = (tmp.innerText || tmp.textContent || "").trim();
               if (clean.length > 50) {
-                return clean.substring(0, 15000);
+                extractedDesc = clean.substring(0, 20000);
+                break;
               }
             }
           }
@@ -429,33 +438,41 @@ window.JobAutoRunner = {
       }
 
       // 2. Standard DOM description containers
-      const descSelectors = [
-        "#job-description", ".job-description", "[data-job-description]",
-        ".job-details", "#job-details", "[class*='job-description']",
-        "[class*='jobDescription']", "[data-testid*='job-description']",
-        "[class*='description']", "[class*='job-body']", "article",
-        "main", ".posting-page", ".job-content", "div.prose"
-      ];
+      if (!extractedDesc) {
+        const descSelectors = [
+          "#job-description", ".job-description", "[data-job-description]",
+          "[data-automation*='jobDescription']", "[data-testid*='job-description']",
+          ".jobsearch-JobComponent-description", "#jobsearch-ViewjobPaneWrapper",
+          ".job-details", "#job-details", "[class*='job-description']",
+          "[class*='jobDescription']", "[class*='job-details']",
+          "[class*='description']", "[class*='posting-description']",
+          ".posting-page", ".job-content", "article", "main", "div.prose"
+        ];
 
-      for (const sel of descSelectors) {
-        const el = doc.querySelector(sel);
-        if (el) {
-          const txt = (el.innerText || el.textContent || "").trim();
-          if (txt.length > 80) {
-            return txt.substring(0, 15000);
+        for (const sel of descSelectors) {
+          const el = doc.querySelector(sel);
+          if (el) {
+            const txt = (el.innerText || el.textContent || "").trim();
+            if (txt.length > 120) {
+              extractedDesc = txt.substring(0, 20000);
+              break;
+            }
           }
         }
       }
 
       // 3. Fallback to JobCleaner
-      if (window.JobCleaner) {
+      if (!extractedDesc && window.JobCleaner) {
         const clean = window.JobCleaner.getCleanPageText(doc.body);
-        if (clean && clean.length > 80) {
-          return clean.substring(0, 10000);
+        if (clean && clean.length > 120) {
+          extractedDesc = clean.substring(0, 20000);
         }
       }
 
-      return null;
+      return {
+        description: extractedDesc,
+        salary: extractedSalary
+      };
     } catch (_) {
       return null;
     }
@@ -603,10 +620,7 @@ window.JobAutoRunner = {
     const paneText = pane.innerText || "";
 
     // Salary
-    let salary = null;
-    const salaryRegex = /(\$|€|£|₹|USD|EUR|GBP|INR)\s?[\d,]+(?:\s*-\s*[\d,]+)?(?:\s*(?:k|K|k\/yr|per year|hourly|p\.a\.|\/hr))?/i;
-    const salaryMatch = paneText.match(salaryRegex);
-    if (salaryMatch) salary = salaryMatch[0].trim();
+    let salary = window.SalaryExtractor ? window.SalaryExtractor.extract(pane, paneText) : null;
 
     // Remote
     let remoteType = "UNKNOWN";
