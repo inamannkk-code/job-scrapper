@@ -561,6 +561,31 @@ Return a valid JSON object matching EXACTLY this schema:
 
     det_res = classify_job_deterministic(job_title, req.content)
 
+    if req.save_script and domain:
+        try:
+            profile = SiteProfile(
+                domain=domain,
+                listing=ListingProfile(
+                    card_selector=".job-card, li.job, article",
+                    title_selector="h1, .job-title, .title",
+                    company_selector=".company-name, .company",
+                    location_selector=".location",
+                ),
+                pagination=PaginationProfile(
+                    pagination_type="path",
+                    next_selector="a.next, .pagination-next",
+                ),
+                detail=DetailProfile(
+                    title_selector="h1, .job-title",
+                    description_selector=".job-description, main, article",
+                    company_selector=".company-name, .company",
+                ),
+                last_verified=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            )
+            SiteProfileManager.save_profile(profile)
+        except Exception as save_err:
+            logger.warning(f"Could not save fallback site profile for {domain}: {save_err}")
+
     return ExtensionAIExtractResponse(
         title=job_title,
         company=company,
