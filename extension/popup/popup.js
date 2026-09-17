@@ -44,9 +44,8 @@ function initElements() {
     // Status
     backendDot: document.getElementById("backendStatusDot"),
     backendText: document.getElementById("backendStatusText"),
-    // Views
-    mainView: document.getElementById("mainView"),
-    settingsView: document.getElementById("settingsView"),
+    // Theme & Navigation
+    themeToggleBtn: document.getElementById("themeToggleBtn"),
     settingsBtn: document.getElementById("settingsToggleBtn"),
     backFromSettingsBtn: document.getElementById("backFromSettingsBtn"),
     // Badges & Count
@@ -100,7 +99,8 @@ function initElements() {
 }
 
 function bindEvents() {
-  // Navigation
+  // Navigation & Theme
+  if (els.themeToggleBtn) els.themeToggleBtn.addEventListener("click", toggleTheme);
   els.settingsBtn.addEventListener("click", openSettings);
   els.backFromSettingsBtn.addEventListener("click", closeSettings);
 
@@ -137,7 +137,27 @@ function bindEvents() {
   els.testConnBtn.addEventListener("click", testBackendConnection);
   els.saveSettingsBtn.addEventListener("click", saveSettings);
 
+  loadTheme();
   loadFilterSettings();
+}
+
+async function loadTheme() {
+  const data = await chrome.storage.local.get(["theme"]);
+  const theme = data.theme || "light";
+  document.documentElement.setAttribute("data-theme", theme);
+  if (els.themeToggleBtn) {
+    els.themeToggleBtn.innerText = theme === "dark" ? "☀️" : "🌙";
+  }
+}
+
+async function toggleTheme() {
+  const current = document.documentElement.getAttribute("data-theme") || "light";
+  const next = current === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  await chrome.storage.local.set({ theme: next });
+  if (els.themeToggleBtn) {
+    els.themeToggleBtn.innerText = next === "dark" ? "☀️" : "🌙";
+  }
 }
 
 async function loadFilterSettings() {
