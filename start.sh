@@ -29,7 +29,7 @@ BACKEND_PID=$!
 
 # 4. Start Frontend
 cd ../frontend
-echo "Starting Next.js Frontend on http://localhost:3000..."
+echo "Starting Next.js Frontend on http://localhost:3010..."
 npm run dev &
 FRONTEND_PID=$!
 
