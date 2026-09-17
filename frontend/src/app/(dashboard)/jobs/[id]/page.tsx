@@ -19,6 +19,11 @@ import {
   ShieldCheck,
   CheckCircle2,
   Copy,
+  Check,
+  FileText,
+  ListChecks,
+  Award,
+  Gift,
   Globe,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -28,12 +33,128 @@ import { api } from "@/lib/api";
 import { Job } from "@/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
+interface ParsedSection {
+  title: string;
+  items: Array<{
+    type: "paragraph" | "bullet";
+    content: string;
+  }>;
+}
+
+function renderFormattedText(text: string) {
+  if (!text) return null;
+  const parts = text.split(/(\*\*.*?\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return (
+        <strong key={idx} className="font-semibold text-slate-900 dark:text-slate-100">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
+function getSectionMeta(title: string) {
+  const t = (title || "").toLowerCase();
+  if (t.includes("responsibilit") || t.includes("what you") || t.includes("duties") || t.includes("tasks")) {
+    return {
+      icon: ListChecks,
+      badgeColor: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800",
+      bulletColor: "bg-emerald-500",
+    };
+  }
+  if (t.includes("qualification") || t.includes("requirement") || t.includes("skill") || t.includes("who you are")) {
+    return {
+      icon: Award,
+      badgeColor: "bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800",
+      bulletColor: "bg-purple-500",
+    };
+  }
+  if (t.includes("benefit") || t.includes("compensation") || t.includes("perk") || t.includes("offer") || t.includes("salary")) {
+    return {
+      icon: Gift,
+      badgeColor: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800",
+      bulletColor: "bg-amber-500",
+    };
+  }
+  if (t.includes("detail") || t.includes("schedule") || t.includes("hour") || t.includes("condition") || t.includes("location")) {
+    return {
+      icon: Calendar,
+      badgeColor: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800",
+      bulletColor: "bg-sky-500",
+    };
+  }
+  return {
+    icon: Building2,
+    badgeColor: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800",
+    bulletColor: "bg-blue-500",
+  };
+}
+
+function parseJobSections(markdown: string): ParsedSection[] {
+  if (!markdown) return [];
+
+  const lines = markdown.split("\n");
+  const sections: ParsedSection[] = [];
+  let currentSection: ParsedSection = {
+    title: "",
+    items: [],
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+
+    // Check if line is a section header: **Heading** or ### Heading
+    const headerMatch = trimmed.match(/^(?:#{1,6}\s*|\*\*)([^\n*#]+)(?:\*\*|#*)?:?$/);
+    const isBulletLine = /^[•\*\-]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed);
+
+    if (headerMatch && !isBulletLine) {
+      if (currentSection.items.length > 0 || currentSection.title) {
+        sections.push(currentSection);
+      }
+      currentSection = {
+        title: headerMatch[1].trim(),
+        items: [],
+      };
+      continue;
+    }
+
+    // Check if line is a bullet item
+    const bulletMatch = trimmed.match(/^([•\*\-]|\d+\.)\s+(.+)$/);
+    if (bulletMatch) {
+      currentSection.items.push({
+        type: "bullet",
+        content: bulletMatch[2].trim(),
+      });
+      continue;
+    }
+
+    // Standard paragraph
+    currentSection.items.push({
+      type: "paragraph",
+      content: trimmed,
+    });
+  }
+
+  if (currentSection.items.length > 0 || currentSection.title) {
+    sections.push(currentSection);
+  }
+
+  return sections;
+}
+
 export default function JobDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
   const router = useRouter();
   const [job, setJob] = useState<Job | null>(null);
   const [loading, setLoading] = useState(true);
   const [enriching, setEnriching] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [viewMode, setViewMode] = useState<"formatted" | "raw">("formatted");
+  const [enrichSuccess, setEnrichSuccess] = useState(false);
 
   useEffect(() => {
     async function fetchJob() {
@@ -72,14 +193,24 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
 
   const handleEnrich = async () => {
     setEnriching(true);
+    setEnrichSuccess(false);
     try {
       const enriched = await api.enrichJob(job.id);
       setJob(enriched);
+      setEnrichSuccess(true);
+      setTimeout(() => setEnrichSuccess(false), 5000);
     } catch (err: any) {
       alert(`AI enrichment failed: ${err.message}`);
     } finally {
       setEnriching(false);
     }
+  };
+
+  const handleCopyDescription = () => {
+    if (!job?.description_markdown) return;
+    navigator.clipboard.writeText(job.description_markdown);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   return (
@@ -164,93 +295,169 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
               </div>
             </CardHeader>
 
-            <CardContent className="pt-6 space-y-4">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Job Description
-              </h3>
+            <CardContent className="pt-6 space-y-5">
+              {/* Header toolbar with status badge, view toggle, copy button, and enrich button */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Job Description
+                  </h3>
+                  {job.is_ai_enriched ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                      <Sparkles className="h-3 w-3 text-emerald-500" /> Formatted with AI
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+                      Raw Web Listing
+                    </span>
+                  )}
+                </div>
 
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setViewMode(viewMode === "formatted" ? "raw" : "formatted")}
+                    className="h-7 text-xs gap-1.5 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    {viewMode === "formatted" ? "View Raw Markdown" : "View Formatted Reader"}
+                  </Button>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleCopyDescription}
+                    className="h-7 text-xs gap-1.5 border-slate-200 dark:border-slate-800"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        <span className="text-emerald-600 font-medium">Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5 text-slate-500" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </Button>
+
+                  <Button
+                    size="sm"
+                    onClick={handleEnrich}
+                    disabled={enriching}
+                    className="h-7 text-xs gap-1.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white shadow-sm"
+                  >
+                    <Sparkles className={`h-3.5 w-3.5 ${enriching ? "animate-spin" : ""}`} />
+                    {enriching ? "Beautifying..." : "AI Enrich"}
+                  </Button>
+                </div>
+              </div>
+
+              {/* Enrichment Success Toast */}
+              {enrichSuccess && (
+                <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-800 dark:text-emerald-300 flex items-center justify-between gap-2 animate-in fade-in slide-in-from-top-1">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600 flex-shrink-0" />
+                    <span className="font-medium">
+                      Description successfully polished and restructured into professional Markdown!
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400">Just now</span>
+                </div>
+              )}
+
+              {/* Notice if not yet AI enriched */}
+              {!job.is_ai_enriched && (
+                <div className="p-3.5 bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 rounded-xl text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <Sparkles className="h-4 w-4 text-amber-600 flex-shrink-0" />
+                    <span className="leading-relaxed">
+                      This job description was extracted from raw web text. Click <strong>AI Enrich</strong> to reformat it into clean, standardized sections with bullet points.
+                    </span>
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={handleEnrich}
+                    disabled={enriching}
+                    className="h-7 px-3 text-xs bg-amber-600 hover:bg-amber-700 text-white font-medium flex-shrink-0 shadow-sm"
+                  >
+                    {enriching ? "Formatting..." : "Beautify Now"}
+                  </Button>
+                </div>
+              )}
+
+              {/* Description Body */}
               {job.description_markdown ? (
-                <div className="space-y-3 text-sm leading-relaxed text-slate-700 dark:text-slate-300 font-sans">
-                  {job.description_markdown
-                    .split("\n\n")
-                    .map((block) => block.trim())
-                    .filter(Boolean)
-                    .map((block, bIdx) => {
-                      // Check if block is a section header: **Heading** or ### Heading
-                      const headerMatch = block.match(/^(?:#{1,6}\s*|\*\*)([^\n*#]+)(?:\*\*|#*)?$/);
-                      if (headerMatch && !block.includes("\n")) {
-                        return (
-                          <div
-                            key={bIdx}
-                            className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base pt-3 pb-0.5"
-                          >
-                            {headerMatch[1].trim()}
-                          </div>
-                        );
-                      }
+                viewMode === "raw" ? (
+                  <pre className="p-4 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed overflow-x-auto">
+                    {job.description_markdown}
+                  </pre>
+                ) : (
+                  <div className="space-y-4">
+                    {parseJobSections(job.description_markdown).map((section, sIdx) => {
+                      const meta = getSectionMeta(section.title);
+                      const IconComp = meta.icon;
 
-                      // Check if block contains list items (starting with • or * or -)
-                      const lines = block.split("\n");
-                      const hasListItems = lines.some((l) => /^\s*([•\*\-]|\d+\.)\s+/.test(l));
+                      return (
+                        <div
+                          key={sIdx}
+                          className="rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/40 p-4 sm:p-5 shadow-sm space-y-3 transition-colors hover:border-slate-300 dark:hover:border-slate-700"
+                        >
+                          {section.title && (
+                            <div className="flex items-center gap-2.5 pb-2.5 border-b border-slate-200/70 dark:border-slate-800">
+                              <span className={`inline-flex p-1.5 rounded-lg border ${meta.badgeColor}`}>
+                                <IconComp className="h-4 w-4" />
+                              </span>
+                              <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+                                {section.title}
+                              </h4>
+                            </div>
+                          )}
 
-                      if (hasListItems) {
-                        return (
-                          <div key={bIdx} className="space-y-2 py-1">
-                            {lines.map((line, lIdx) => {
-                              const trimmedLine = line.trim();
-                              // Check if line is a bullet item
-                              const itemMatch = trimmedLine.match(/^([•\*\-]|\d+\.)\s+(.+)$/);
-                              if (itemMatch) {
+                          <div className="space-y-2 text-sm sm:text-[14px] leading-relaxed text-slate-700 dark:text-slate-300">
+                            {section.items.map((item, iIdx) => {
+                              if (item.type === "bullet") {
                                 return (
-                                  <div
-                                    key={lIdx}
-                                    className="flex items-start gap-2.5 text-slate-700 dark:text-slate-300"
-                                  >
-                                    <span className="text-blue-600 dark:text-blue-400 font-bold select-none text-base leading-none mt-1">
-                                      •
-                                    </span>
-                                    <span className="flex-1 leading-relaxed">
-                                      {itemMatch[2].replace(/\*\*(.*?)\*\*/g, "$1")}
-                                    </span>
+                                  <div key={iIdx} className="flex items-start gap-3 pl-1 group/bullet">
+                                    <span
+                                      className={`h-2 w-2 rounded-full ${meta.bulletColor} mt-2 flex-shrink-0 group-hover/bullet:scale-125 transition-transform`}
+                                    />
+                                    <div className="flex-1 leading-relaxed">
+                                      {renderFormattedText(item.content)}
+                                    </div>
                                   </div>
                                 );
                               }
-
-                              // Line is a sub-header inside block (e.g. **Heading**)
-                              const lineHeaderMatch = trimmedLine.match(/^(?:#{1,6}\s*|\*\*)([^\n*#]+)(?:\*\*|#*)?:?$/);
-                              if (lineHeaderMatch) {
-                                return (
-                                  <div
-                                    key={lIdx}
-                                    className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base pt-3 pb-1"
-                                  >
-                                    {lineHeaderMatch[1].trim()}
-                                  </div>
-                                );
-                              }
-
                               return (
-                                <p key={lIdx} className="leading-relaxed">
-                                  {trimmedLine.replace(/^#+\s*/, "").replace(/\*\*(.*?)\*\*/g, "$1")}
+                                <p key={iIdx} className="leading-relaxed">
+                                  {renderFormattedText(item.content)}
                                 </p>
                               );
                             })}
                           </div>
-                        );
-                      }
-
-                      // Standard paragraph block
-                      return (
-                        <p key={bIdx} className="leading-relaxed">
-                          {block.replace(/^#+\s*/, "").replace(/\*\*(.*?)\*\*/g, "$1")}
-                        </p>
+                        </div>
                       );
                     })}
-                </div>
+                  </div>
+                )
               ) : (
-                <p className="text-sm text-slate-400 italic">
-                  No description extracted. Visit apply URL for full listing details.
-                </p>
+                <div className="p-8 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 space-y-3">
+                  <p className="text-sm text-slate-400 italic">
+                    No description extracted yet. Click "AI Enrich" or visit apply URL for full listing details.
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleEnrich}
+                    disabled={enriching}
+                    className="gap-2 text-xs border-amber-300 text-amber-800 bg-amber-50 hover:bg-amber-100"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                    {enriching ? "Hydrating & Enriching..." : "Hydrate & Enrich Description"}
+                  </Button>
+                </div>
               )}
             </CardContent>
           </Card>

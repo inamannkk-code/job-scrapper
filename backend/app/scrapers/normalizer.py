@@ -54,70 +54,142 @@ def clean_extracted_title(raw_title: Optional[str]) -> str:
 clean_job_title = clean_extracted_title  # Alias for backward compatibility
 
 
-def clean_markdown_description(text: str, title: str = "") -> str:
+def beautify_job_markdown(text: str, title: str = "") -> str:
     """
-    Sanitizes raw scraped text into clean, structured text:
-    - Strips unicode replacement characters (\ufffd, \x00)
-    - Removes raw header noise ('Share', 'Code: ...', 'Job Description :')
-    - Formats section headings in bold (**Key Responsibilities**, **About the Role**, etc.)
-    - Removes all '#' symbols
-    - Uses point bullets ('• ') instead of raw '*' or '-'
-    - Strips trailing raw metadata dumps (**Experience :**, **Timing :**, **Salary :**, etc.)
+    Transforms cluttered, messy, or unstructured job descriptions into clean,
+    professionally formatted Markdown with standardized section headers and bullet points.
+    Works seamlessly for both AI output and raw scraped text.
     """
-    if not text:
+    if not text or not text.strip():
         return ""
-    
+
     # 0. Replace smart quotes, dashes, non-breaking spaces
     s = text.replace("\u2013", "-").replace("\u2014", "-").replace("\u2018", "'").replace("\u2019", "'").replace("\u201c", '"').replace("\u201d", '"')
     s = s.replace("\xa0", " ").replace("\u00a0", " ")
-    
-    # 1. Strip non-printable / unicode replacement diamonds
+
+    # 1. Normalize bullet markers and corrupted diamonds/replacement symbols
     s = re.sub(r'[\ufffd\uFFFD\x00\x7f-\x9f]', '', s)
+    s = re.sub(r'(?:^|\n)\s*(?:[•\u2022\u25cf\u25aa\u25b8\u2023\-\+]|(?<!\*)\*(?!\*))\s+', r'\n• ', s)
 
-    # 2. Strip leading title repetitions, 'Share', 'Code: ...', '##### Job Description :'
-    if re.search(r'#{1,6}\s*Job Description\s*:?', s, re.I):
-        s = re.sub(r'^.*?#{1,6}\s*Job Description\s*:?\s*', '', s, flags=re.DOTALL | re.I)
-    else:
-        lines = s.split('\n')
-        body_lines = []
-        in_header = True
-        for line in lines:
-            st = line.strip()
-            if in_header:
-                if not st:
-                    continue
-                if st.lower() in ['share', 'apply', 'apply now']:
-                    continue
-                if title and re.match(r'^#{0,6}\s*(?:' + re.escape(title[:12].lower()) + r'|share|vacancydetail)', st.lower()):
-                    continue
-                if re.match(r'^\*{0,2}code\s*:\s*[a-z0-9_\-]+\*{0,2}$', st.lower()):
-                    continue
-                in_header = False
-            body_lines.append(line)
-        s = '\n'.join(body_lines)
+    # 2. Strip leading title repetitions, 'Share', 'Code: ...', 'Job Description :'
+    s = re.sub(r'^.*?#{1,6}\s*Job Description\s*:?\s*', '', s, flags=re.DOTALL | re.I)
+    lines = s.split('\n')
+    body_lines = []
+    in_header = True
+    for line in lines:
+        st = line.strip()
+        if in_header:
+            if not st:
+                continue
+            if st.lower() in ['share', 'apply', 'apply now', 'apply for this job', 'back to search']:
+                continue
+            if title and re.match(r'^#{0,6}\s*(?:' + re.escape(title[:12].lower()) + r'|share|vacancydetail)', st.lower()):
+                continue
+            if re.match(r'^\*{0,2}code\s*:\s*[a-z0-9_\-]+\*{0,2}$', st.lower()):
+                continue
+            in_header = False
+        body_lines.append(line)
+    s = '\n'.join(body_lines)
 
-    # 3. Convert markdown headings `### Section` -> `**Section**`
-    s = re.sub(r'^\s*#{1,6}\s*([^\n#]+?)\s*#*\s*$', r'\n**\1**\n', s, flags=re.MULTILINE)
+    # 3. Standardize known section headers into bold format
+    known_headings = [
+        ("About the Role", [
+            r"about (?:the )?(?:role|job|position|opportunity|us|company)",
+            r"who we are",
+            r"company overview",
+            r"role (?:overview|summary|purpose|description)",
+            r"job summary",
+            r"the opportunity",
+        ]),
+        ("Key Responsibilities", [
+            r"(?:key |primary |core )?responsibilities",
+            r"what you(?:'ll| will) do",
+            r"duties (?:and|&) responsibilities",
+            r"core duties",
+            r"your role (?:and|&) impact",
+            r"day[- ]to[- ]day",
+            r"tasks (?:and|&) deliverables",
+            r"accountabilities",
+        ]),
+        ("Qualifications & Requirements", [
+            r"qualifications (?:and|&) requirements",
+            r"qualifications",
+            r"requirements",
+            r"what you(?:'ll| will) need",
+            r"what you(?:'ll| will) bring",
+            r"skills (?:and|&) requirements",
+            r"required (?:skills|experience|qualifications)",
+            r"must[- ]have(?: skills)?",
+            r"who you are",
+            r"candidate profile",
+        ]),
+        ("Compensation & Benefits", [
+            r"compensation (?:and|&) benefits",
+            r"benefits (?:and|&) perks",
+            r"salary (?:and|&) benefits",
+            r"what we offer",
+            r"why join us",
+            r"perks (?:and|&) benefits",
+            r"rewards",
+        ]),
+        ("Additional Details", [
+            r"additional details",
+            r"working conditions",
+            r"work schedule",
+            r"working hours",
+            r"location (?:and|&) schedule",
+            r"employment details",
+        ]),
+    ]
 
-    # 4. Turn **Section Heading**\n### \n into **Section Heading**
-    s = re.sub(r'^\s*\*\*([A-Za-z\s&/,]+)\*\*\s*(?:\n+\s*#{1,6}\s*)?', r'\n**\1**\n', s, flags=re.MULTILINE)
+    for std_name, patterns in known_headings:
+        pattern_str = "|".join(patterns)
+        regex = re.compile(
+            rf'(?:^|\n+)\s*(?:\*\*\s*)?(?:#{1,6}\s*)?(?:{pattern_str})\s*:?\s*(?:\*\*)?\s*(?:\n+|$)',
+            re.IGNORECASE
+        )
+        s = regex.sub(f"\n\n**{std_name}**\n\n", s)
 
-    # 5. Remove any leftover '#' symbols anywhere in text
+    # 4. If text has inline unbolded section names (e.g. "Responsibilities include:" or "Requirements:"), promote to headers
+    for std_name, patterns in known_headings:
+        pattern_str = "|".join(patterns)
+        inline_regex = re.compile(
+            rf'(?:^|\.\s+|\n+)(?:[A-Za-z\s]+ )?({pattern_str})\s*[:\-–]\s*',
+            re.IGNORECASE
+        )
+        s = inline_regex.sub(f".\n\n**{std_name}**\n\n", s)
+
+    # 5. Convert markdown headings `### Section` -> `\n\n**Section**\n\n`
+    s = re.sub(r'^\s*#{1,6}\s*([^\n#]+?)\s*#*\s*$', r'\n\n**\1**\n\n', s, flags=re.MULTILINE)
+
+    # 6. Ensure clean spacing around standalone **Heading** lines
+    s = re.sub(r'^\s*\*\*([A-Za-z0-9\s&/,:\-]+)\*\*\s*$', r'\n\n**\1**\n\n', s, flags=re.MULTILINE)
+
+    # 7. Strip leftover '#' symbols anywhere in text
     s = re.sub(r'#+', '', s)
 
-    # 6. Convert list bullet markers `* ` or `- ` at line start to points `• `
-    s = re.sub(r'^\s*[\*\-]\s+', '• ', s, flags=re.MULTILINE)
+    # 8. Clean up bullet list formatting: each bullet on its own line
+    s = re.sub(r'([^\n])\s*•\s+', r'\1\n• ', s)
+    s = re.sub(r'^\s*•\s*$', '', s, flags=re.MULTILINE)
 
-    # 7. Strip trailing metadata blocks
+    # 9. Strip trailing raw metadata blocks
     meta_pattern = re.compile(
         r'(?:^|\n+)\s*\*\*(?:Experience|Timing|Working Shift|Shift|Job Type|Category|Salary|Skills|Keywords|Code)\s*:\s*\*\*.*$',
         re.DOTALL | re.IGNORECASE
     )
     s = meta_pattern.sub('', s)
 
-    # 8. Normalize multiple blank lines
-    s = re.sub(r'\n{3,}', '\n\n', s).strip()
-    return s
+    # 10. Normalize multiple blank lines to at most 2 newlines
+    s = re.sub(r'\n{3,}', '\n\n', s)
+    return s.strip()
+
+
+def clean_markdown_description(text: str, title: str = "") -> str:
+    """
+    Sanitizes raw scraped text into clean, structured text with section headers and bullet points.
+    Delegates to beautify_job_markdown for comprehensive normalization.
+    """
+    return beautify_job_markdown(text, title=title)
 
 
 def extract_clean_description(soup: BeautifulSoup, title: str = "") -> str:

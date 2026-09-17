@@ -623,15 +623,29 @@ async def bulk_enrich_jobs(payload: BulkJobActionRequest, db: AsyncSession = Dep
 
 @router.post("/{id}/enrich", response_model=JobResponse)
 async def enrich_single_job(id: int, db: AsyncSession = Depends(get_db)) -> Any:
-    """Enriches and rewrites a job's description into clean, professional Markdown using OpenRouter AI."""
+    """Enriches and rewrites a job's description into clean, professional Markdown using AI."""
     job = await db.get(Job, id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
 
+    content_to_enrich = job.description_markdown or ""
+    # If the job description is short (< 80 chars) and an apply_url exists, attempt hydration first
+    if len(content_to_enrich.strip()) < 80 and job.apply_url:
+        from app.services.description_hydrator import DescriptionHydrationService
+        try:
+            status, html = await DescriptionHydrationService.fetch_html(job.apply_url)
+            if status == 200 and html:
+                details = DescriptionHydrationService.extract_details_from_html(html, job.apply_url, job.title)
+                if details.get("description_markdown") and len(details["description_markdown"].strip()) > len(content_to_enrich.strip()):
+                    content_to_enrich = details["description_markdown"]
+                    job.description_markdown = content_to_enrich
+        except Exception:
+            pass
+
     from app.scrapers.deduplicator import _assign_category_and_tags
     ai_data = await AIEnrichmentService.enrich_job_with_ai(
         raw_title=job.title,
-        raw_content=job.description_markdown or job.title,
+        raw_content=content_to_enrich or job.title,
         workspace_id=job.workspace_id,
     )
     if ai_data:
@@ -645,6 +659,9 @@ async def enrich_single_job(id: int, db: AsyncSession = Depends(get_db)) -> Any:
                 primary_category=ai_data.get("primary_category"),
                 semantic_tags=ai_data.get("semantic_tags", []),
             )
+        if ai_data.get("hiring_company") and (not job.company or job.company in ["Unknown", "Company Name Hidden", "Company"]):
+            job.company = ai_data["hiring_company"]
+            job.hiring_company = ai_data["hiring_company"]
         job.is_ai_enriched = True
         job.last_updated_at = datetime.datetime.now(datetime.timezone.utc)
         await db.commit()

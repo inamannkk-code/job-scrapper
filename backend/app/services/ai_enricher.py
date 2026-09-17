@@ -7,35 +7,43 @@ from app.scrapers.base import ExtractedJob
 from app.scrapers.normalizer import (
     clean_extracted_title,
     clean_markdown_description,
+    beautify_job_markdown,
     normalize_location,
     normalize_remote_type,
     normalize_salary,
 )
 
-SYSTEM_PROMPT = """You are an expert technical recruiter and professional copywriter.
-Given a raw job title and description, extract structured metadata and rewrite the job description into clean, well-formatted, professional text.
+SYSTEM_PROMPT = """You are an expert technical recruiter and executive job description editor.
+Given a raw job title and description, extract structured metadata and rewrite the description into a beautifully structured, highly readable format.
 
 Formatting Instructions for `clean_description_markdown`:
-1. DO NOT use '#' symbols anywhere. Instead, use bold text for section headings:
-   - **About the Role** (Summary / Overview paragraph)
-   - **Key Responsibilities** (Bullet points using '• ')
-   - **Qualifications & Requirements** (Bullet points using '• ')
-   - **Additional Details** (Working hours, location, shift if specified)
-2. Use point bullets with '• ' for lists (DO NOT use '*' or '-').
-3. DO NOT include raw header noise, repetitive titles, share links, apply button text, dead links, or code prefixes.
-4. DO NOT include replacement symbols (like \ufffd) or corrupted hyphens.
-5. Ensure clean line breaks between paragraphs and bullet lists.
+1. Use clean bold headings with an empty line before and after:
+   **About the Role**
+
+   **Key Responsibilities**
+
+   **Qualifications & Requirements**
+
+   **Compensation & Benefits** (if mentioned)
+
+   **Additional Details** (shift, hybrid schedule, working hours)
+
+2. Under bulleted sections (**Key Responsibilities**, **Qualifications & Requirements**, **Compensation & Benefits**):
+   - Place EVERY bullet on its own new line starting with '• '.
+   - Bold key qualification keywords for readability (e.g. '• **ACCA / CPA:** Minimum 3 years...').
+3. ELIMINATE all clutter, boilerplate disclaimers, repeated job titles, 'Apply Now' buttons, code IDs, cookie notices, and dead links.
+4. Separate all sections with double line breaks for pristine readability.
 
 Return ONLY a valid JSON object matching this schema:
 {
   "title": "Clean standardized job title without single-letter hyphens or code prefixes",
   "hiring_company": "Hiring company name if mentioned, otherwise leave empty",
-  "location": "Standardized location (e.g. Mumbai, India)",
+  "location": "Standardized location (e.g. London, UK or Remote)",
   "remote_type": "ONSITE" | "HYBRID" | "REMOTE",
-  "salary_raw": "Compensation text or 'Best in industry'",
+  "salary_raw": "Compensation text or 'Competitive'",
   "primary_category": "Top-level domain: Sales | Accounting | Tax | Finance | Engineering | IT | Operations | HR | Legal",
-  "semantic_tags": ["Array of keywords and broader parent categories, e.g. ['Sales', 'Furnishing', 'Business Development']"],
-  "clean_description_markdown": "Clean, polished text with bold section titles (**Title**) and point bullets (• )"
+  "semantic_tags": ["Array of keywords and broader parent categories, e.g. ['Tax', 'Corporate Tax', 'Finance']"],
+  "clean_description_markdown": "Beautifully structured Markdown text with bold section titles (**Title**) and bullet points (• ) separated by clean blank lines"
 }
 """
 
@@ -176,8 +184,8 @@ async def enrich_job_with_ai(raw_title: str, raw_content: str, workspace_id: Opt
                     det = classify_job_deterministic(raw_title, raw_content)
                     parsed["primary_category"] = det["primary_category"]
                     parsed["semantic_tags"] = list(set((parsed.get("semantic_tags") or []) + det["semantic_tags"]))
-                if not parsed.get("clean_description_markdown"):
-                    parsed["clean_description_markdown"] = clean_markdown_description(raw_content, title=raw_title)
+                desc = parsed.get("clean_description_markdown") or raw_content
+                parsed["clean_description_markdown"] = beautify_job_markdown(desc, title=raw_title)
                 return parsed
         except Exception as e:
             print(f"OpenRouter enrichment with {current_model} failed: {e}")
