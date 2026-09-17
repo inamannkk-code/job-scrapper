@@ -88,6 +88,7 @@ function initElements() {
     backendUrlInput: document.getElementById("backendUrlInput"),
     apiKeyInput: document.getElementById("apiKeyInput"),
     workspaceIdInput: document.getElementById("workspaceIdInput"),
+    autoDetectBtn: document.getElementById("autoDetectBtn"),
     testConnBtn: document.getElementById("testConnectionBtn"),
     saveSettingsBtn: document.getElementById("saveSettingsBtn"),
     settingsToast: document.getElementById("settingsToast")
@@ -124,21 +125,139 @@ function bindEvents() {
   els.flushQueueBtn.addEventListener("click", flushPendingQueue);
 
   // Settings
+  if (els.autoDetectBtn) els.autoDetectBtn.addEventListener("click", handleAutoDetectBtnClick);
   els.testConnBtn.addEventListener("click", testBackendConnection);
   els.saveSettingsBtn.addEventListener("click", saveSettings);
 }
 
 // Check Backend Connectivity
 async function checkBackend() {
-  chrome.runtime.sendMessage({ type: "CHECK_BACKEND" }, (res) => {
+  chrome.runtime.sendMessage({ type: "CHECK_BACKEND" }, async (res) => {
     if (res && res.connected) {
       els.backendDot.className = "status-dot online";
       els.backendText.innerText = "Connected";
     } else {
+      // Attempt silent auto-detection if on a remote web app tab
+      const autoSaved = await autoDetectLiveServerSilently();
+      if (autoSaved) {
+        chrome.runtime.sendMessage({ type: "CHECK_BACKEND" }, (reCheck) => {
+          if (reCheck && reCheck.connected) {
+            els.backendDot.className = "status-dot online";
+            els.backendText.innerText = "Connected";
+          } else {
+            els.backendDot.className = "status-dot offline";
+            els.backendText.innerText = "Offline / Unreachable";
+          }
+        });
+        return;
+      }
       els.backendDot.className = "status-dot offline";
       els.backendText.innerText = res?.error ? `Offline (${res.error})` : "Offline / Unreachable";
     }
   });
+}
+
+async function autoDetectLiveServerSilently() {
+  try {
+    if (!currentTabUrl || currentTabUrl.includes("localhost") || currentTabUrl.includes("127.0.0.1") || currentTabUrl.startsWith("chrome://")) {
+      return false;
+    }
+    const origin = new URL(currentTabUrl).origin;
+    const candidates = [
+      origin,
+      `${origin}/api/backend`,
+      origin.replace(/:\d+$/, ":8000")
+    ];
+
+    for (const base of candidates) {
+      try {
+        const testUrl = `${base.replace(/\/+$/, "")}/api/v1/extension/status`;
+        const resp = await fetch(testUrl);
+        if (resp.ok) {
+          const data = await chrome.storage.local.get(["config"]);
+          const config = data.config || {};
+          const matched = base.replace(/\/+$/, "");
+          if (config.backendUrl !== matched) {
+            config.backendUrl = matched;
+            await chrome.storage.local.set({ config });
+            if (els.backendUrlInput) els.backendUrlInput.value = matched;
+            return true;
+          }
+        }
+      } catch (_) {}
+    }
+  } catch (_) {}
+  return false;
+}
+
+async function handleAutoDetectBtnClick() {
+  if (els.autoDetectBtn) {
+    els.autoDetectBtn.disabled = true;
+    els.autoDetectBtn.innerText = "Detecting...";
+  }
+
+  let matched = null;
+  // 1. Try active tab origin
+  if (currentTabUrl && !currentTabUrl.startsWith("chrome://")) {
+    try {
+      const origin = new URL(currentTabUrl).origin;
+      const candidates = [
+        origin,
+        `${origin}/api/backend`,
+        origin.replace(/:\d+$/, ":8000")
+      ];
+      for (const base of candidates) {
+        try {
+          const resp = await fetch(`${base.replace(/\/+$/, "")}/api/v1/extension/status`);
+          if (resp.ok) {
+            matched = base.replace(/\/+$/, "");
+            break;
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  // 2. Scan all open tabs if not found yet
+  if (!matched) {
+    try {
+      const tabs = await chrome.tabs.query({});
+      for (const t of tabs) {
+        if (t.url && (t.url.startsWith("http://") || t.url.startsWith("https://"))) {
+          try {
+            const tabOrigin = new URL(t.url).origin;
+            const resp = await fetch(`${tabOrigin}/api/v1/extension/status`);
+            if (resp.ok) {
+              matched = tabOrigin;
+              break;
+            }
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (els.autoDetectBtn) {
+    els.autoDetectBtn.disabled = false;
+    els.autoDetectBtn.innerText = "⚡ Auto-Detect Server";
+  }
+
+  if (matched) {
+    const data = await chrome.storage.local.get(["config"]);
+    const config = data.config || {};
+    config.backendUrl = matched;
+    await chrome.storage.local.set({ config });
+    if (els.backendUrlInput) els.backendUrlInput.value = matched;
+
+    els.settingsToast.className = "toast success";
+    els.settingsToast.innerText = `✓ Live Server Detected: ${matched}`;
+    els.settingsToast.classList.remove("hidden");
+    checkBackend();
+  } else {
+    els.settingsToast.className = "toast error";
+    els.settingsToast.innerText = "Could not auto-detect live server. Please enter your domain URL manually.";
+    els.settingsToast.classList.remove("hidden");
+  }
 }
 
 // Scan Active Tab

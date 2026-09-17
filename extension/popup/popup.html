@@ -132,14 +132,15 @@
       </div>
 
       <div class="form-group">
-        <label for="backendUrlInput">FastAPI Backend URL</label>
+        <label for="backendUrlInput">FastAPI Backend / Live Server URL</label>
         <input type="url" id="backendUrlInput" placeholder="http://localhost:8000">
+        <small class="helper-text">On live servers, enter your domain (e.g. <code>https://your-domain.com</code> or <code>https://your-domain.com/api/backend</code>)</small>
       </div>
 
       <div class="form-group">
         <label for="apiKeyInput">Bearer Token / API Key (Optional)</label>
         <input type="password" id="apiKeyInput" placeholder="eyJhbGciOiJIUzI1NiIs...">
-        <small class="helper-text">Leave blank if running locally without auth.</small>
+        <small class="helper-text">Leave blank if running without auth.</small>
       </div>
 
       <div class="form-group">
@@ -148,6 +149,7 @@
       </div>
 
       <div class="settings-actions">
+        <button id="autoDetectBtn" class="btn secondary-btn" style="background: #0284c7; color: #ffffff;" title="Detect live server URL from active browser tabs">⚡ Auto-Detect Server</button>
         <button id="testConnectionBtn" class="btn secondary-btn">Test Connection</button>
         <button id="saveSettingsBtn" class="btn primary-btn">Save Settings</button>
       </div>
