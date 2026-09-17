@@ -14,13 +14,10 @@ import {
   Settings,
   PanelLeftClose,
   PanelLeft,
-  Puzzle,
-  Download,
   Terminal,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useSidebar } from "@/context/sidebar-context";
-import { api } from "@/lib/api";
 
 const coreNav = [
   { name: "Overview", href: "/", icon: BarChart3 },
@@ -148,56 +145,6 @@ export function Sidebar() {
           <div className="space-y-0.5">{renderNavGroup(workspaceNav)}</div>
         </div>
       </div>
-
-      {/* Chrome Extension Pill */}
-      {!isCollapsed ? (
-        <div className="p-2.5 m-2.5 border border-neutral-200/80 dark:border-neutral-800 rounded-md bg-neutral-50/70 dark:bg-neutral-900/40">
-          <div className="flex items-center gap-1.5 mb-1">
-            <Puzzle className="h-3 w-3 text-neutral-700 dark:text-neutral-300" />
-            <span className="text-[11px] font-semibold text-neutral-900 dark:text-neutral-100">
-              Browser Helper
-            </span>
-          </div>
-          <p className="text-[10px] text-neutral-500 dark:text-neutral-400 mb-2 leading-tight">
-            Ingest protected sites directly with single-click browser relay.
-          </p>
-          <button
-            type="button"
-            onClick={async (e) => {
-              e.preventDefault();
-              try {
-                await api.downloadExtension();
-              } catch (err) {
-                console.error("Extension download failed:", err);
-                window.open(api.getExtensionDownloadUrl(), "_blank");
-              }
-            }}
-            className="flex items-center justify-center gap-1.5 w-full py-1 px-2 bg-neutral-900 hover:bg-neutral-800 text-white dark:bg-neutral-100 dark:text-neutral-900 text-[11px] font-medium rounded transition-all cursor-pointer shadow-xs active:scale-[0.98]"
-          >
-            <Download className="h-3 w-3" />
-            <span>Get Extension ZIP</span>
-          </button>
-        </div>
-      ) : (
-        <div className="p-1.5 border-t border-neutral-200/80 dark:border-neutral-800 flex justify-center">
-          <button
-            type="button"
-            onClick={async (e) => {
-              e.preventDefault();
-              try {
-                await api.downloadExtension();
-              } catch (err) {
-                console.error("Extension download failed:", err);
-                window.open(api.getExtensionDownloadUrl(), "_blank");
-              }
-            }}
-            title="Download Extension ZIP"
-            className="p-1.5 rounded text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
-          >
-            <Puzzle className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
 
       {/* Bottom Collapsed Toggle Button */}
       {isCollapsed && (
