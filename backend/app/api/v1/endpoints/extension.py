@@ -161,8 +161,11 @@ async def download_extension_zip():
     current_dir = os.path.dirname(os.path.abspath(__file__))
     candidate_paths = [
         os.path.abspath(os.path.join(current_dir, "../../../../../extension")),
+        os.path.abspath(os.path.join(current_dir, "../../../../extension")),
         os.path.abspath(os.path.join(os.getcwd(), "extension")),
         os.path.abspath(os.path.join(os.getcwd(), "../extension")),
+        "/app/extension",
+        "/extension",
     ]
     extension_dir = None
     for path in candidate_paths:
