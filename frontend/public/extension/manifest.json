@@ -1,0 +1,55 @@
+{
+  "manifest_version": 3,
+  "name": "Universal Job Collector",
+  "version": "1.0.0",
+  "description": "Universal job capture agent for Job Scraper platform with 3-tier extraction and offline queue.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://localhost:8000/*",
+    "http://127.0.0.1:8000/*",
+    "http://localhost:8010/*",
+    "http://127.0.0.1:8010/*",
+    "http://localhost:3010/*",
+    "http://127.0.0.1:3010/*",
+    "<all_urls>"
+  ],
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "Job Collector",
+    "default_icon": {
+      "16": "icons/zillion_logo.png",
+      "48": "icons/zillion_logo.png",
+      "128": "icons/zillion_logo.png"
+    }
+  },
+  "background": {
+    "service_worker": "background/service_worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": [
+        "content/extractors/cleaner.js",
+        "content/extractors/salary.js",
+        "content/extractors/jsonld.js",
+        "content/extractors/ats.js",
+        "content/extractors/generic.js",
+        "content/extractors/pagination.js",
+        "content/paginator.js",
+        "content/detector.js",
+        "content/auto_runner.js",
+        "content/content_script.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "16": "icons/zillion_logo.png",
+    "48": "icons/zillion_logo.png",
+    "128": "icons/zillion_logo.png"
+  }
+}

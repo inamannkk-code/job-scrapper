@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Universal Job Collector</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="header-left">
+        <div class="logo-icon-svg" style="background: white; padding: 2px;">
+          <img src="../icons/zillion_logo.png" alt="Zillion Solutions" style="width: 100%; height: 100%; object-fit: contain;">
+        </div>
+        <div>
+          <h1 class="app-title">Zillion Job Collector</h1>
+          <div class="status-indicator">
+            <span id="backendStatusDot" class="status-dot offline"></span>
+            <span id="backendStatusText" class="status-label">Checking...</span>
+          </div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="themeToggleBtn" class="icon-btn" title="Toggle Theme">🌙</button>
+        <button id="settingsToggleBtn" class="icon-btn" title="Settings">⚙️</button>
+      </div>
+    </header>
+
+    <!-- Main Collector View -->
+    <main id="mainView" class="view active">
+      <!-- Strategy & Detection Pill -->
+      <div class="detection-banner">
+        <div class="badge-row">
+          <span id="strategyBadge" class="badge">Scanning...</span>
+          <span id="pageTypeBadge" class="badge secondary">Analyzing</span>
+        </div>
+        <div class="detected-count-row">
+          <span class="count-label">Detected:</span>
+          <span id="detectedCount" class="count-number">0</span>
+          <span class="count-subtext">jobs on this page</span>
+        </div>
+      </div>
+
+      <!-- Controls Bar -->
+      <div id="selectionControls" class="selection-controls hidden">
+        <label class="select-all-label">
+          <input type="checkbox" id="selectAllCheckbox" checked>
+          <span>Select All</span>
+        </label>
+        <button id="previewBtn" class="link-btn">Inspect JSON</button>
+      </div>
+
+      <!-- Pagination & Continuous Runner Bar -->
+      <div id="paginationBar" class="pagination-bar hidden">
+        <div class="pagination-header">
+          <div class="pagination-title">
+            <span class="pagination-icon">📄</span>
+            <span id="paginationInfoText">Page 1 detected</span>
+          </div>
+          <span id="paginationBadge" class="pagination-badge">Multi-Page</span>
+        </div>
+        <div class="pagination-actions">
+          <button id="loadNextPageBtn" class="btn small-btn secondary-btn" title="Fetch next page and append jobs">
+            ▶ Next Page (+)
+          </button>
+          <button id="toggleRunnerBtn" class="btn small-btn primary-btn" style="background: #4f46e5;" title="Continuously scrape jobs and advance pages automatically">
+            ▶ Play Auto-Scrape
+          </button>
+        </div>
+        <div class="runner-target-row" style="display: flex; align-items: center; justify-content: space-between; margin-top: 8px; font-size: 11px; color: #64748b;">
+          <label for="popupTargetJobs">🎯 Stop after jobs:</label>
+          <div style="display: flex; align-items: center; gap: 4px;">
+            <input type="number" id="popupTargetJobs" min="1" max="10000" value="200" style="width: 58px; padding: 2px 6px; font-size: 11px; border: 1px solid #cbd5e1; border-radius: 4px; text-align: right;">
+            <span>jobs</span>
+          </div>
+        </div>
+        <div id="paginationProgress" class="pagination-progress hidden">
+          <div class="spinner small"></div>
+          <span id="paginationProgressText">Harvesting next page...</span>
+        </div>
+      </div>
+
+      <!-- Job List (Dry-run preview) -->
+      <div id="jobsList" class="jobs-list">
+        <div class="empty-state">
+          <div class="spinner"></div>
+          <p>Analyzing page structure...</p>
+        </div>
+      </div>
+
+      <!-- Category & Keyword Filter Card -->
+      <div class="filter-card">
+        <div class="filter-header" id="filterHeader">
+          <div class="filter-title">
+            <span class="filter-icon">🏷️</span>
+            <span>Category & Keyword Filter</span>
+          </div>
+          <span id="activeFilterBadge" class="filter-badge">All Jobs</span>
+        </div>
+        <div id="filterBody" class="filter-body">
+          <div class="filter-row">
+            <label for="popupCategorySelect" class="filter-label">Target Industry Category:</label>
+            <select id="popupCategorySelect" class="filter-dropdown">
+              <option value="all">All Categories & Roles</option>
+              <option value="tax_accounting">Tax, Accounting & CPA</option>
+              <option value="finance">Finance, Banking & Treasury</option>
+              <option value="audit">Audit, Risk & Compliance</option>
+              <option value="tech">Software, Tech & Engineering</option>
+              <option value="data">Data Science & Analytics</option>
+              <option value="custom">Custom Keyword Filter</option>
+            </select>
+          </div>
+          <div class="filter-row" style="margin-top: 6px;">
+            <label for="popupKeywordsInput" class="filter-label">Filter Keywords (comma-separated):</label>
+            <input type="text" id="popupKeywordsInput" class="filter-input" placeholder="e.g. Tax, Accounting, Finance, Senior, Remote">
+          </div>
+        </div>
+      </div>
+
+      <!-- Target Source / Company Selector -->
+      <div class="source-selector-card">
+        <label for="sourceSelect" class="source-label">🏢 Target Source / Company:</label>
+        <select id="sourceSelect" class="source-dropdown">
+          <option value="auto">Auto-Detect (Current Domain)</option>
+          <option value="new">+ Create New Source / Company...</option>
+        </select>
+        <input type="text" id="newSourceNameInput" class="source-name-input hidden" placeholder="Enter company / source name (e.g. Tax Jobs UK)">
+      </div>
+
+      <!-- AI Fallback Callout (shown if level 3) -->
+      <div id="aiFallbackCard" class="ai-card hidden">
+        <div class="ai-card-title">✨ Level 3: AI Extraction Available</div>
+        <p class="ai-card-desc">No structured cards detected. Send clean page text to your backend AI for structured parsing.</p>
+        <button id="runAiExtractBtn" class="btn secondary-btn full-width">⚡ Extract via Backend AI</button>
+      </div>
+
+      <!-- Action Footer -->
+      <footer class="app-footer">
+        <button id="captureBtn" class="btn primary-btn full-width" disabled>
+          Capture Selected Jobs
+        </button>
+      </footer>
+
+      <!-- Result Toast -->
+      <div id="resultToast" class="toast hidden"></div>
+
+      <!-- Offline Queue Bar -->
+      <div id="queueBar" class="queue-bar hidden">
+        <span>📦 <strong id="queueCount">0</strong> pending jobs</span>
+        <button id="flushQueueBtn" class="btn small-btn">Sync Now</button>
+      </div>
+
+      <!-- Statistics Footnote -->
+      <div class="stats-footnote">
+        <span id="statsSent">0</span> jobs captured to backend
+      </div>
+    </main>
+
+    <!-- Settings View -->
+    <section id="settingsView" class="view">
+      <div class="settings-header">
+        <h2>Connection Settings</h2>
+        <button id="backFromSettingsBtn" class="link-btn">← Back</button>
+      </div>
+
+      <div class="form-group">
+        <label for="backendUrlInput">FastAPI Backend / Live Server URL</label>
+        <input type="url" id="backendUrlInput" placeholder="http://localhost:8000">
+        <small class="helper-text">On live servers, enter your domain (e.g. <code>https://your-domain.com</code> or <code>https://your-domain.com/api/backend</code>)</small>
+      </div>
+
+      <div class="form-group">
+        <label for="apiKeyInput">Bearer Token / API Key (Optional)</label>
+        <input type="password" id="apiKeyInput" placeholder="eyJhbGciOiJIUzI1NiIs...">
+        <small class="helper-text">Leave blank if running without auth.</small>
+      </div>
+
+      <div class="form-group">
+        <label for="workspaceIdInput">Target Workspace ID</label>
+        <input type="text" id="workspaceIdInput" placeholder="00000000-0000-0000-0000-000000000001">
+      </div>
+
+      <div class="settings-actions">
+        <button id="autoDetectBtn" class="btn secondary-btn" style="background: #0284c7; color: #ffffff;" title="Detect live server URL from active browser tabs">⚡ Auto-Detect Server</button>
+        <button id="testConnectionBtn" class="btn secondary-btn">Test Connection</button>
+        <button id="saveSettingsBtn" class="btn primary-btn">Save Settings</button>
+      </div>
+
+      <div id="settingsToast" class="toast hidden"></div>
+    </section>
+
+    <!-- JSON Preview Modal -->
+    <div id="previewModal" class="modal hidden">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3>Dry Run Data Inspection</h3>
+          <button id="closeModalBtn" class="icon-btn">✕</button>
+        </div>
+        <pre id="previewJsonText" class="json-viewer"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

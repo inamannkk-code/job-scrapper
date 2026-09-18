@@ -47,16 +47,16 @@ export function Header() {
       <div className="flex items-center gap-2.5 sm:gap-3">
 
 
-        <button
-          type="button"
-          onClick={handleDownload}
+        <a
+          href="/job-scraper-extension.zip"
+          download="universal-job-collector-extension.zip"
           className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-neutral-800 bg-white hover:bg-neutral-50 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800 border border-neutral-200/80 dark:border-neutral-800 rounded-md transition-all shadow-2xs group cursor-pointer active:scale-[0.98]"
           title="Download Chrome/Edge Extension to capture Cloudflare-protected sites"
         >
           <Puzzle className="h-3 w-3 text-neutral-600 dark:text-neutral-400 group-hover:rotate-12 transition-transform" />
           <span className="hidden sm:inline text-[11px]">Extension</span>
           <Download className="h-3 w-3 opacity-60" />
-        </button>
+        </a>
 
         <div className="h-4 w-px bg-neutral-200 dark:bg-neutral-800" />
 
