@@ -21,9 +21,9 @@
     "default_popup": "popup/popup.html",
     "default_title": "Job Collector",
     "default_icon": {
-      "16": "icons/icon16.png",
-      "48": "icons/icon48.png",
-      "128": "icons/icon128.png"
+      "16": "icons/zillion_logo.png",
+      "48": "icons/zillion_logo.png",
+      "128": "icons/zillion_logo.png"
     }
   },
   "background": {
@@ -48,8 +48,8 @@
     }
   ],
   "icons": {
-    "16": "icons/icon16.png",
-    "48": "icons/icon48.png",
-    "128": "icons/icon128.png"
+    "16": "icons/zillion_logo.png",
+    "48": "icons/zillion_logo.png",
+    "128": "icons/zillion_logo.png"
   }
 }

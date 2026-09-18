@@ -208,18 +208,24 @@ function updateActiveFilterBadge() {
 
 // Check Backend Connectivity
 async function checkBackend() {
+  const configData = await chrome.storage.local.get(["config"]);
+  const activeUrl = configData?.config?.backendUrl || "http://localhost:8000";
+
   chrome.runtime.sendMessage({ type: "CHECK_BACKEND" }, async (res) => {
     if (res && res.connected) {
       els.backendDot.className = "status-dot online";
-      els.backendText.innerText = "Connected";
+      els.backendText.innerText = `Connected (${activeUrl.replace(/^https?:\/\//, '')})`;
     } else {
-      // Attempt silent auto-detection if on a remote web app tab
+      // Attempt silent auto-detection if on a web app tab
       const autoSaved = await autoDetectLiveServerSilently();
       if (autoSaved) {
         chrome.runtime.sendMessage({ type: "CHECK_BACKEND" }, (reCheck) => {
           if (reCheck && reCheck.connected) {
-            els.backendDot.className = "status-dot online";
-            els.backendText.innerText = "Connected";
+            chrome.storage.local.get(["config"]).then(cData => {
+              const newUrl = cData?.config?.backendUrl || activeUrl;
+              els.backendDot.className = "status-dot online";
+              els.backendText.innerText = `Connected (${newUrl.replace(/^https?:\/\//, '')})`;
+            });
           } else {
             els.backendDot.className = "status-dot offline";
             els.backendText.innerText = "Offline / Unreachable";
@@ -235,7 +241,7 @@ async function checkBackend() {
 
 async function autoDetectLiveServerSilently() {
   try {
-    if (!currentTabUrl || currentTabUrl.includes("localhost") || currentTabUrl.includes("127.0.0.1") || currentTabUrl.startsWith("chrome://")) {
+    if (!currentTabUrl || currentTabUrl.startsWith("chrome://")) {
       return false;
     }
     const origin = new URL(currentTabUrl).origin;
@@ -250,14 +256,18 @@ async function autoDetectLiveServerSilently() {
         const testUrl = `${base.replace(/\/+$/, "")}/api/v1/extension/status`;
         const resp = await fetch(testUrl);
         if (resp.ok) {
-          const data = await chrome.storage.local.get(["config"]);
-          const config = data.config || {};
-          const matched = base.replace(/\/+$/, "");
-          if (config.backendUrl !== matched) {
-            config.backendUrl = matched;
-            await chrome.storage.local.set({ config });
-            if (els.backendUrlInput) els.backendUrlInput.value = matched;
-            return true;
+          const data = await resp.json();
+          // Strictly verify it's our Job Scraper project backend API
+          if (data && (data.status === "ok" || data.status === "healthy" || data.ai_active !== undefined)) {
+            const storageData = await chrome.storage.local.get(["config"]);
+            const config = storageData.config || {};
+            const matched = base.replace(/\/+$/, "");
+            if (config.backendUrl !== matched) {
+              config.backendUrl = matched;
+              await chrome.storage.local.set({ config });
+              if (els.backendUrlInput) els.backendUrlInput.value = matched;
+              return true;
+            }
           }
         }
       } catch (_) {}
@@ -286,15 +296,18 @@ async function handleAutoDetectBtnClick() {
         try {
           const resp = await fetch(`${base.replace(/\/+$/, "")}/api/v1/extension/status`);
           if (resp.ok) {
-            matched = base.replace(/\/+$/, "");
-            break;
+            const data = await resp.json();
+            if (data && (data.status === "ok" || data.status === "healthy" || data.ai_active !== undefined)) {
+              matched = base.replace(/\/+$/, "");
+              break;
+            }
           }
         } catch (_) {}
       }
     } catch (_) {}
   }
 
-  // 2. Scan all open tabs if not found yet
+  // 2. Scan open tabs for our project dashboard backend
   if (!matched) {
     try {
       const tabs = await chrome.tabs.query({});
@@ -304,8 +317,11 @@ async function handleAutoDetectBtnClick() {
             const tabOrigin = new URL(t.url).origin;
             const resp = await fetch(`${tabOrigin}/api/v1/extension/status`);
             if (resp.ok) {
-              matched = tabOrigin;
-              break;
+              const data = await resp.json();
+              if (data && (data.status === "ok" || data.status === "healthy" || data.ai_active !== undefined)) {
+                matched = tabOrigin;
+                break;
+              }
             }
           } catch (_) {}
         }
@@ -319,19 +335,19 @@ async function handleAutoDetectBtnClick() {
   }
 
   if (matched) {
-    const data = await chrome.storage.local.get(["config"]);
-    const config = data.config || {};
+    const storageData = await chrome.storage.local.get(["config"]);
+    const config = storageData.config || {};
     config.backendUrl = matched;
     await chrome.storage.local.set({ config });
     if (els.backendUrlInput) els.backendUrlInput.value = matched;
 
     els.settingsToast.className = "toast success";
-    els.settingsToast.innerText = `✓ Live Server Detected: ${matched}`;
+    els.settingsToast.innerText = `✓ Connected to Project Backend: ${matched}`;
     els.settingsToast.classList.remove("hidden");
     checkBackend();
   } else {
     els.settingsToast.className = "toast error";
-    els.settingsToast.innerText = "Could not auto-detect live server. Please enter your domain URL manually.";
+    els.settingsToast.innerText = "No project backend detected on current tabs. Please enter your backend URL manually.";
     els.settingsToast.classList.remove("hidden");
   }
 }
