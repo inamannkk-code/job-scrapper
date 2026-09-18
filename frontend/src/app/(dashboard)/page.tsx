@@ -59,25 +59,28 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
       {/* Top Header & Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-neutral-200/80 dark:border-neutral-800/80">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-200/80 dark:border-slate-800/80">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">
-            Overview
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <span>Overview</span>
+            <span className="text-xs px-2 py-0.5 rounded-full font-mono font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-950/80 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+              Live Engine
+            </span>
           </h1>
-          <p className="text-xs text-neutral-500 mt-0.5">
-            Production scraping pipelines, active ingestions, and real-time telemetry.
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+            Real-time scraping pipelines, automated deduplication, and ingestion telemetry.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <Link href="/scrape-new">
-            <Button size="sm" className="gap-1.5">
-              <PlusCircle className="h-3.5 w-3.5" />
+            <Button size="default" className="gap-2 bg-gradient-to-r from-indigo-600 to-sky-600 hover:from-indigo-700 hover:to-sky-700 text-white shadow-sm font-medium">
+              <PlusCircle className="h-4 w-4" />
               <span>New Pipeline</span>
             </Button>
           </Link>
           <Link href="/exports">
-            <Button variant="outline" size="sm" className="gap-1.5">
-              <FileSpreadsheet className="h-3.5 w-3.5" />
+            <Button variant="outline" size="default" className="gap-2 text-slate-700 dark:text-slate-200 font-medium border-slate-300 dark:border-slate-700">
+              <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               <span>Export</span>
             </Button>
           </Link>

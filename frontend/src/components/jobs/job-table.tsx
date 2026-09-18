@@ -61,23 +61,23 @@ export function JobTable({
     <div className="space-y-3">
       <div className="rounded-lg border border-neutral-200/80 bg-white dark:border-neutral-800/80 dark:bg-neutral-900/60 shadow-xs overflow-hidden">
         <Table>
-          <TableHeader className="bg-neutral-50/60 dark:bg-neutral-900/40">
-            <TableRow className="border-b border-neutral-200/80 dark:border-neutral-800">
+          <TableHeader className="bg-slate-100/70 dark:bg-slate-900/60">
+            <TableRow className="border-b border-slate-200/80 dark:border-slate-800">
               <TableHead className="w-10 px-3 text-center">
                 <input
                   type="checkbox"
                   checked={isAllSelected}
                   onChange={(e) => onSelectAll(e.target.checked)}
-                  className="rounded border-neutral-300 dark:border-neutral-700 text-neutral-900 focus:ring-1 focus:ring-neutral-400 cursor-pointer"
+                  className="rounded border-slate-300 dark:border-slate-700 text-indigo-600 focus:ring-1 focus:ring-indigo-500 cursor-pointer"
                 />
               </TableHead>
               <TableHead className="w-8 px-1"></TableHead>
-              <TableHead className="text-[11px] font-medium h-9 text-neutral-500">Position & Company</TableHead>
-              <TableHead className="text-[11px] font-medium h-9 text-neutral-500">Source</TableHead>
-              <TableHead className="text-[11px] font-medium h-9 text-neutral-500">Location</TableHead>
-              <TableHead className="text-[11px] font-medium h-9 text-neutral-500">Compensation</TableHead>
-              <TableHead className="text-[11px] font-medium h-9 text-neutral-500">Status</TableHead>
-              <TableHead className="text-[11px] font-medium h-9 text-neutral-500 text-right pr-4">Action</TableHead>
+              <TableHead className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 py-3">Position & Company</TableHead>
+              <TableHead className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 py-3">Source</TableHead>
+              <TableHead className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 py-3">Location</TableHead>
+              <TableHead className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 py-3">Compensation</TableHead>
+              <TableHead className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 py-3">Status</TableHead>
+              <TableHead className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 py-3 text-right pr-4">Action</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -144,22 +144,22 @@ export function JobTable({
                     </TableCell>
 
                     {/* Job Title & Company Monogram */}
-                    <TableCell className="py-2">
-                      <div className="flex items-center gap-2.5">
-                        <div className="h-6 w-6 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 flex items-center justify-center font-mono text-[10px] font-semibold shrink-0 border border-neutral-200/60 dark:border-neutral-700/60">
+                    <TableCell className="py-2.5">
+                      <div className="flex items-center gap-3">
+                        <div className="h-7 w-7 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 flex items-center justify-center font-mono text-xs font-bold shrink-0 border border-indigo-200/60 dark:border-indigo-900/60">
                           {companyInitial}
                         </div>
                         <div className="space-y-0.5 overflow-hidden">
-                          <div className="font-medium text-xs text-neutral-900 dark:text-neutral-100 group-hover:text-neutral-950 dark:group-hover:text-white flex items-center gap-1.5 transition-colors">
-                            <span className="truncate max-w-[280px]">{job.title}</span>
+                          <div className="font-semibold text-sm text-slate-900 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 flex items-center gap-1.5 transition-colors">
+                            <span className="truncate max-w-[320px]">{job.title}</span>
                             {job.is_ai_enriched && (
-                              <span className="text-[9px] font-mono px-1 py-0.2 rounded border border-neutral-200 dark:border-neutral-800 text-neutral-500 dark:text-neutral-400 shrink-0">
-                                ENRICHED
+                              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950 dark:text-indigo-300 shrink-0">
+                                AI ENRICHED
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1.5 text-[11px] text-neutral-500">
-                            <span className="truncate max-w-[140px] text-neutral-600 dark:text-neutral-400">
+                          <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                            <span className="truncate max-w-[160px] font-medium text-slate-700 dark:text-slate-300">
                               {hiringCompany}
                             </span>
                             {job.experience_level && job.experience_level !== "UNKNOWN" && (

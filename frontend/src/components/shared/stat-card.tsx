@@ -26,29 +26,31 @@ export function StatCard({
   return (
     <Card
       className={cn(
-        "rounded-lg border border-neutral-200/80 dark:border-neutral-800/80 bg-white dark:bg-neutral-900/60 shadow-xs hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors",
+        "rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900/80 shadow-xs hover:shadow-md hover:border-indigo-300 dark:hover:border-indigo-800 transition-all duration-200 group",
         className
       )}
     >
-      <CardContent className="p-4">
+      <CardContent className="p-4 sm:p-5">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 tracking-tight">
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tracking-wide uppercase">
             {title}
           </span>
-          <Icon className="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500" />
+          <div className="p-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-100 dark:border-indigo-900/60 text-indigo-600 dark:text-indigo-400 transition-transform group-hover:scale-110">
+            <Icon className="h-4 w-4" />
+          </div>
         </div>
 
-        <div className="flex items-baseline justify-between">
-          <p className="text-2xl font-semibold tracking-tight tabular-nums text-neutral-900 dark:text-neutral-100">
+        <div className="flex items-baseline justify-between mt-1">
+          <p className="text-3xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
             {value}
           </p>
           {trend && (
             <span
               className={cn(
-                "text-[10px] font-mono px-1.5 py-0.5 rounded border",
+                "text-xs font-mono font-medium px-2 py-0.5 rounded-full border",
                 trendPositive
-                  ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-                  : "border-red-500/20 bg-red-500/10 text-red-700 dark:text-red-400"
+                  ? "border-emerald-500/20 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400"
+                  : "border-red-500/20 bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-400"
               )}
             >
               {trend}
@@ -57,7 +59,7 @@ export function StatCard({
         </div>
 
         {description && (
-          <p className="mt-1.5 text-[11px] text-neutral-500 dark:text-neutral-400 truncate">
+          <p className="mt-2 text-xs text-slate-500 dark:text-slate-400 truncate font-medium">
             {description}
           </p>
         )}

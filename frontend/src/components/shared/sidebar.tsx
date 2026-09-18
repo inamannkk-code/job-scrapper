@@ -93,51 +93,25 @@ export function Sidebar() {
         )}
       >
         <Link href="/" className="flex items-center gap-2.5 overflow-hidden group">
-          <div className="h-7 w-7 shrink-0 rounded-lg bg-gradient-to-tr from-indigo-600 via-indigo-500 to-sky-400 p-[1px] shadow-sm transition-transform group-hover:scale-105">
-            <div className="h-full w-full bg-neutral-950 rounded-[7px] flex items-center justify-center">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                className="h-4 w-4 text-indigo-400"
-              >
-                <path
-                  d="M20 7H4C2.89543 7 2 7.89543 2 9V19C2 20.1046 2.89543 21 4 21H20C21.1046 21 22 20.1046 22 19V9C22 7.89543 21.1046 7 20 7Z"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M16 7V5C16 3.89543 15.1046 3 14 3H10C8.89543 3 8 3.89543 8 5V7"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M12 12V16M12 12L9.5 9.5M12 12L14.5 9.5"
-                  stroke="url(#sparkle_grad)"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <defs>
-                  <linearGradient id="sparkle_grad" x1="9.5" y1="9.5" x2="14.5" y2="16" gradientUnits="userSpaceOnUse">
-                    <stop stopColor="#38BDF8" />
-                    <stop offset="1" stopColor="#818CF8" />
-                  </linearGradient>
-                </defs>
-              </svg>
-            </div>
+          <div className="h-8 w-8 shrink-0 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-1 flex items-center justify-center shadow-xs transition-transform group-hover:scale-105">
+            <img
+              src="/zillion_logo.png"
+              alt="Zillion Solutions"
+              className="h-full w-full object-contain"
+            />
           </div>
           {!isCollapsed && (
-            <div className="flex items-center gap-1.5 truncate">
-              <span className="font-semibold text-neutral-900 dark:text-white text-xs tracking-tight">
-                JobScraper
-              </span>
-              <span className="text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded border border-indigo-200/60 bg-indigo-50/80 text-indigo-700 dark:border-indigo-900/60 dark:bg-indigo-950/60 dark:text-indigo-300">
-                PRO
+            <div className="flex flex-col truncate">
+              <div className="flex items-center gap-1.5">
+                <span className="font-bold text-neutral-900 dark:text-white text-sm tracking-tight leading-none">
+                  ZILLION
+                </span>
+                <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border border-indigo-200/80 bg-indigo-50 text-indigo-700 dark:border-indigo-900/80 dark:bg-indigo-950/80 dark:text-indigo-300">
+                  PRO
+                </span>
+              </div>
+              <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-medium tracking-wide">
+                Job Scraper
               </span>
             </div>
           )}

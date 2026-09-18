@@ -50,9 +50,26 @@
 }
 
 body {
-  @apply bg-[#fbfbfb] text-neutral-900 antialiased dark:bg-[#09090b] dark:text-neutral-100;
+  @apply bg-slate-50/70 text-slate-900 antialiased dark:bg-[#090d16] dark:text-slate-100 text-sm leading-relaxed;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-  letter-spacing: -0.011em;
+  letter-spacing: -0.01em;
+}
+
+/* Vibrant Modern SaaS Accents */
+.saas-gradient-text {
+  background: linear-gradient(135deg, #4f46e5 0%, #0284c7 50%, #06b6d4 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.dark .saas-gradient-text {
+  background: linear-gradient(135deg, #818cf8 0%, #38bdf8 50%, #22d3ee 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.saas-card {
+  @apply bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800/80 rounded-xl shadow-xs transition-all duration-200 hover:shadow-md hover:border-indigo-200 dark:hover:border-indigo-900/60;
 }
 
 /* Tabular numbers for all metrics, prices, counters and tables */
@@ -63,8 +80,8 @@ body {
 /* Hairline border utility */
 .border-hairline {
   border-width: 1px;
-  border-color: rgba(228, 228, 231, 0.8);
+  border-color: rgba(226, 232, 240, 0.8);
 }
 .dark .border-hairline {
-  border-color: rgba(39, 39, 42, 0.8);
+  border-color: rgba(30, 41, 59, 0.8);
 }

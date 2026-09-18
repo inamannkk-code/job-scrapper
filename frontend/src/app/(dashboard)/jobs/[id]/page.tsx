@@ -59,35 +59,35 @@ function getSectionMeta(title: string) {
   if (t.includes("responsibilit") || t.includes("what you") || t.includes("duties") || t.includes("tasks")) {
     return {
       icon: ListChecks,
-      badgeColor: "border-neutral-200/80 bg-neutral-100/80 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-800/80 dark:text-neutral-200",
-      bulletColor: "bg-neutral-600 dark:bg-neutral-400",
+      badgeColor: "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/80 dark:text-indigo-300 font-semibold",
+      bulletColor: "bg-indigo-600 dark:bg-indigo-400",
     };
   }
   if (t.includes("qualification") || t.includes("requirement") || t.includes("skill") || t.includes("who you are")) {
     return {
       icon: Award,
-      badgeColor: "border-neutral-200/80 bg-neutral-100/80 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-800/80 dark:text-neutral-200",
-      bulletColor: "bg-neutral-600 dark:bg-neutral-400",
+      badgeColor: "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900 dark:bg-sky-950/80 dark:text-sky-300 font-semibold",
+      bulletColor: "bg-sky-600 dark:bg-sky-400",
     };
   }
   if (t.includes("benefit") || t.includes("compensation") || t.includes("perk") || t.includes("offer") || t.includes("salary")) {
     return {
       icon: Gift,
-      badgeColor: "border-neutral-200/80 bg-neutral-100/80 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-800/80 dark:text-neutral-200",
-      bulletColor: "bg-neutral-600 dark:bg-neutral-400",
+      badgeColor: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/80 dark:text-emerald-300 font-semibold",
+      bulletColor: "bg-emerald-600 dark:bg-emerald-400",
     };
   }
   if (t.includes("detail") || t.includes("schedule") || t.includes("hour") || t.includes("condition") || t.includes("location")) {
     return {
       icon: Calendar,
-      badgeColor: "border-neutral-200/80 bg-neutral-100/80 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-800/80 dark:text-neutral-200",
-      bulletColor: "bg-neutral-600 dark:bg-neutral-400",
+      badgeColor: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/80 dark:text-amber-300 font-semibold",
+      bulletColor: "bg-amber-600 dark:bg-amber-400",
     };
   }
   return {
     icon: Building2,
-    badgeColor: "border-neutral-200/80 bg-neutral-100/80 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-800/80 dark:text-neutral-200",
-    bulletColor: "bg-neutral-600 dark:bg-neutral-400",
+    badgeColor: "border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-300 font-semibold",
+    bulletColor: "bg-slate-600 dark:bg-slate-400",
   };
 }
 
