@@ -863,77 +863,30 @@ async function testBackendConnection() {
     rawUrl = rawUrl.slice(0, -"/api/v1".length).replace(/\/+$/, "");
   }
 
-  const candidateBases = [rawUrl];
-  if (rawUrl.includes("localhost")) {
-    candidateBases.push(rawUrl.replace("localhost", "127.0.0.1"));
-  } else if (rawUrl.includes("127.0.0.1")) {
-    candidateBases.push(rawUrl.replace("127.0.0.1", "localhost"));
-  }
+  // Temporarily save entered backend URL to storage so service worker uses it
+  const configData = await chrome.storage.local.get(["config"]);
+  const config = configData.config || {};
+  config.backendUrl = rawUrl;
+  if (els.apiKeyInput.value.trim()) config.apiKey = els.apiKeyInput.value.trim();
+  await chrome.storage.local.set({ config });
 
-  const expanded = [];
-  for (const u of candidateBases) {
-    expanded.push(u);
-    // If user provided server IP or domain without port, test both base, :8010, and /api/backend
-    if (!u.match(/:\d+$/)) {
-      expanded.push(`${u}:8010`);
-      expanded.push(`${u}:3010`);
-      expanded.push(`${u}/api/backend`);
-    } else if (u.includes(":8000")) {
-      expanded.push(u.replace(":8000", ":8010"));
-    } else if (u.includes(":8010")) {
-      expanded.push(u.replace(":8010", ":8000"));
+  chrome.runtime.sendMessage({ type: "CHECK_BACKEND" }, (res) => {
+    els.testConnBtn.disabled = false;
+    els.testConnBtn.innerText = "Test Connection";
+    els.settingsToast.classList.remove("hidden");
+
+    if (res && res.connected) {
+      els.settingsToast.className = "toast success";
+      els.settingsToast.innerText = `✓ Connected! AI Active: ${res.data?.ai_active ? "Yes" : "No"}`;
+      els.backendDot.className = "status-dot online";
+      els.backendText.innerText = "Connected";
+    } else {
+      els.settingsToast.className = "toast error";
+      els.settingsToast.innerText = `Failed to connect (${res?.error || "Unreachable"}). Verify IP port 8010 is open.`;
+      els.backendDot.className = "status-dot offline";
+      els.backendText.innerText = "Offline";
     }
-  }
-  const finalCandidates = [...new Set(expanded)];
-
-  let connected = false;
-  let lastError = null;
-  let matchedBase = null;
-
-  for (const base of finalCandidates) {
-    // Generate candidate test endpoints (direct status, /api/v1/extension/status, /extension/status)
-    const endpointsToTry = [
-      `${base}/api/v1/extension/status`,
-      `${base}/extension/status`,
-      `${base}/api/extension/status`
-    ];
-
-    for (const testUrl of endpointsToTry) {
-      try {
-        const headers = {};
-        if (els.apiKeyInput.value.trim()) {
-          headers["Authorization"] = `Bearer ${els.apiKeyInput.value.trim()}`;
-        }
-        const resp = await fetch(testUrl, { headers });
-        if (resp.ok) {
-          const data = await resp.json();
-          els.settingsToast.className = "toast success";
-          els.settingsToast.innerText = `Connected to ${base}! AI: ${data.ai_active ? "Yes" : "No"}`;
-          connected = true;
-          matchedBase = base;
-          break;
-        } else {
-          lastError = `HTTP ${resp.status}`;
-        }
-      } catch (err) {
-        lastError = err.message;
-      }
-    }
-    if (connected) break;
-  }
-
-  if (connected && matchedBase && matchedBase !== rawUrl) {
-    els.backendUrlInput.value = matchedBase;
-  }
-
-  if (!connected) {
-    els.settingsToast.className = "toast error";
-    els.settingsToast.innerText = `Failed to connect: ${lastError}`;
-  }
-
-  els.testConnBtn.disabled = false;
-  els.testConnBtn.innerText = "Test Connection";
-  els.settingsToast.classList.remove("hidden");
+  });
 }
 
 function showEmptyState(msg) {
