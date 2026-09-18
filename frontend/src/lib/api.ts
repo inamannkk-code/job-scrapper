@@ -275,22 +275,16 @@ export const api = {
   getDownloadUrl: (id: number) => `${getApiBaseUrl()}/exports/${id}/download`,
 
   // Browser Extension
-  getExtensionDownloadUrl: () => `${getApiBaseUrl()}/extension/download`,
+  getExtensionDownloadUrl: () => `/api/download-extension`,
   downloadExtension: async () => {
-    const url = `${getApiBaseUrl()}/extension/download`;
-    const res = await fetch(url);
-    if (!res.ok) {
-      throw new Error(`Failed to download extension package (status ${res.status})`);
+    if (typeof window !== "undefined") {
+      const link = document.createElement("a");
+      link.href = "/api/download-extension";
+      link.download = "universal-job-collector-extension.zip";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
     }
-    const blob = await res.blob();
-    const blobUrl = window.URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = blobUrl;
-    link.download = "universal-job-collector-extension.zip";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(blobUrl);
   },
   getExtensionStatus: () => fetcher<{ status: string; ai_active: boolean }>("/extension/status"),
 
