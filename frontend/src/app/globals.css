@@ -69,7 +69,7 @@ body {
 }
 
 .saas-card {
-  @apply bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800/80 rounded-xl shadow-xs transition-all duration-200 hover:shadow-md hover:border-indigo-200 dark:hover:border-indigo-900/60;
+  @apply bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800/80 rounded-xl shadow-sm transition-all duration-200 hover:shadow-md hover:border-indigo-200 dark:hover:border-indigo-900/60;
 }
 
 /* Tabular numbers for all metrics, prices, counters and tables */
