@@ -243,6 +243,7 @@ window.JobAutoRunner = {
     if (options && options.category) this.category = options.category;
     if (options && options.keywords) this.keywords = options.keywords;
 
+    this.lastJobCapturedTime = Date.now();
     this.init();
     if (this.overlayEl) this.overlayEl.style.display = "flex";
     this.state = "RUNNING";
@@ -258,6 +259,10 @@ window.JobAutoRunner = {
   },
 
   runLoop: async function () {
+    if (!this.lastJobCapturedTime) {
+      this.lastJobCapturedTime = Date.now();
+    }
+
     while (this.state === "RUNNING") {
       // 1. Check if Cloudflare or Turnstile is blocking
       if (this.isCloudflarePresent()) {
@@ -275,6 +280,8 @@ window.JobAutoRunner = {
         break;
       }
 
+      let capturedThisBatch = 0;
+
       // 2. Check if this page is a Split-View (Master-Detail layout)
       const isSplit = this.isSplitViewLayout();
       if (isSplit) {
@@ -283,6 +290,8 @@ window.JobAutoRunner = {
         const splitJobs = rawSplitJobs.filter(j => this.matchesKeywordFilter(j));
 
         if (splitJobs.length > 0) {
+          capturedThisBatch = splitJobs.length;
+          this.lastJobCapturedTime = Date.now();
           this.updateUI(`Ingesting ${splitJobs.length} split-view jobs...`);
           await this.sendJobsToBackend({
             source: { url: window.location.href, domain: window.location.hostname },
@@ -309,6 +318,8 @@ window.JobAutoRunner = {
         newJobs.forEach(j => this.seenJobUrls.add(j.job_url));
 
         if (newJobs.length > 0) {
+          capturedThisBatch = newJobs.length;
+          this.lastJobCapturedTime = Date.now();
           this.updateUI(`Enriching descriptions for ${newJobs.length} jobs...`);
           await this.enrichMissingDescriptions(newJobs);
 
@@ -331,6 +342,8 @@ window.JobAutoRunner = {
           const aiJob = await this.triggerAIExtract();
 
           if (aiJob && !this.seenJobUrls.has(aiJob.job_url) && this.matchesKeywordFilter(aiJob)) {
+            capturedThisBatch = 1;
+            this.lastJobCapturedTime = Date.now();
             this.seenJobUrls.add(aiJob.job_url);
             await this.sendJobsToBackend({
               source: { url: window.location.href, domain: window.location.hostname },
@@ -360,7 +373,21 @@ window.JobAutoRunner = {
         break;
       }
 
-      // 5. Check page limit (supports up to 1000 pages)
+      // 5. Check 20-Second No-New-Jobs Timeout for Infinite Scroll / Finished Pages
+      if (capturedThisBatch === 0) {
+        const idleMs = Date.now() - (this.lastJobCapturedTime || Date.now());
+        if (idleMs >= 20000) {
+          this.state = "IDLE";
+          await this.saveState(false);
+          this.updateUI(`✓ Completed harvest! No new jobs found for >20 seconds (${this.totalJobsCaptured} total jobs captured).`);
+          break;
+        } else {
+          const remainingSec = Math.ceil((20000 - idleMs) / 1000);
+          this.updateUI(`Scrolling... No new jobs for ${Math.round(idleMs / 1000)}s (auto-stop in ${remainingSec}s)`);
+        }
+      }
+
+      // 6. Check page limit (supports up to 1000 pages)
       if (this.pageCount >= this.targetPageLimit) {
         this.state = "IDLE";
         await this.saveState(false);
@@ -368,8 +395,7 @@ window.JobAutoRunner = {
         break;
       }
 
-      // 6. Auto-Advance Page (1..1000, Load More, Infinite Scroll)
-      this.updateUI("Advancing (auto-scroll / next page)...");
+      // 7. Auto-Advance Page (1..1000, Load More, Infinite Scroll)
       const pagination = window.JobPaginator ? window.JobPaginator.detectPaginationType() : { type: "NONE" };
 
       if (pagination.type === "NONE") {
@@ -393,7 +419,6 @@ window.JobAutoRunner = {
       }
 
       // Allow dynamic SPA / infinite content to load
-      this.updateUI(`Waiting for content to stabilize...`);
       await this.sleep(2500);
     }
   },
