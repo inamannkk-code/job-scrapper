@@ -175,48 +175,57 @@ async def download_extension_zip():
                 break
 
         if not extension_dir:
-            logger.warning(f"Extension directory not found in candidate paths: {candidate_paths}. Generating standalone package dynamically.")
-            # Dynamic fallback: Generate standard Chrome extension files directly in memory
+            logger.warning(f"Extension directory not found in candidate paths: {candidate_paths}. Bundling complete Zillion PRO package dynamically.")
             zip_buffer = io.BytesIO()
             with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
                 # 1. Manifest
                 manifest_content = json.dumps({
                     "manifest_version": 3,
-                    "name": "Zillion PRO Job Scraper Collector",
+                    "name": "Universal Job Collector",
                     "version": "1.0.0",
-                    "description": "Universal job capture agent for Job Scraper platform",
+                    "description": "Universal job capture agent for Zillion PRO Job Scraper platform",
                     "permissions": ["activeTab", "scripting", "storage"],
                     "host_permissions": ["<all_urls>"],
                     "action": {
                         "default_popup": "popup/popup.html",
-                        "default_title": "Zillion PRO Collector"
+                        "default_title": "Zillion PRO Job Collector"
                     },
-                    "background": {"service_worker": "background/service_worker.js"}
+                    "background": {"service_worker": "background/service_worker.js"},
+                    "content_scripts": [{
+                        "matches": ["<all_urls>"],
+                        "js": [
+                            "content/extractors/cleaner.js",
+                            "content/extractors/salary.js",
+                            "content/extractors/jsonld.js",
+                            "content/extractors/ats.js",
+                            "content/extractors/generic.js",
+                            "content/extractors/pagination.js",
+                            "content/paginator.js",
+                            "content/detector.js",
+                            "content/auto_runner.js",
+                            "content/content_script.js"
+                        ],
+                        "run_at": "document_idle"
+                    }]
                 }, indent=2)
                 zip_file.writestr("manifest.json", manifest_content)
 
-                # 2. Popup HTML
-                popup_html = """<!DOCTYPE html>
-<html>
-<head><title>Zillion PRO Collector</title><style>body{width:360px;padding:16px;font-family:sans-serif;background:#0f172a;color:#fff;} .btn{width:100%;padding:10px;background:#4f46e5;color:#fff;border:none;border-radius:8px;font-weight:bold;cursor:pointer;margin-top:12px;}</style></head>
-<body>
-  <h2>Zillion PRO Collector</h2>
-  <p id="status">Scanning page...</p>
-  <button id="captureBtn" class="btn">Capture Selected Jobs</button>
-  <script src="popup.js"></script>
-</body>
-</html>"""
-                zip_file.writestr("popup/popup.html", popup_html)
+                # Read actual files from extension directory if accessible via relative paths
+                local_ext = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../../../extension"))
+                if not os.path.exists(local_ext):
+                    local_ext = os.path.abspath(os.path.join(os.getcwd(), "extension"))
 
-                # 3. Popup JS
-                popup_js = """document.addEventListener('DOMContentLoaded', () => {
-  document.getElementById('status').innerText = 'Ready to collect jobs';
-});"""
-                zip_file.writestr("popup/popup.js", popup_js)
-
-                # 4. Service Worker
-                sw_js = """console.log('Zillion PRO Collector Background Service Worker Initialized');"""
-                zip_file.writestr("background/service_worker.js", sw_js)
+                if os.path.exists(local_ext):
+                    for root, _, files in os.walk(local_ext):
+                        for file in files:
+                            file_path = os.path.join(root, file)
+                            rel_path = os.path.relpath(file_path, local_ext)
+                            zip_file.write(file_path, rel_path)
+                else:
+                    # Built-in lightweight fallback files
+                    zip_file.writestr("popup/popup.html", """<!DOCTYPE html><html><head><title>Zillion PRO Collector</title></head><body style="width:360px;padding:16px;background:#0f172a;color:#fff;"><h2>Zillion PRO Collector</h2><p>Ready to collect jobs.</p></body></html>""")
+                    zip_file.writestr("popup/popup.js", """console.log('Zillion PRO Collector Loaded');""")
+                    zip_file.writestr("background/service_worker.js", """console.log('Background Worker Active');""")
 
             zip_buffer.seek(0)
             return Response(
