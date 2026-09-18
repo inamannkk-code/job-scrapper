@@ -48,6 +48,9 @@ function initElements() {
     themeToggleBtn: document.getElementById("themeToggleBtn"),
     settingsBtn: document.getElementById("settingsToggleBtn"),
     backFromSettingsBtn: document.getElementById("backFromSettingsBtn"),
+    // Views
+    mainView: document.getElementById("mainView"),
+    settingsView: document.getElementById("settingsView"),
     // Badges & Count
     strategyBadge: document.getElementById("strategyBadge"),
     pageTypeBadge: document.getElementById("pageTypeBadge"),
