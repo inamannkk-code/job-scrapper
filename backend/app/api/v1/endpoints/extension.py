@@ -158,44 +158,54 @@ async def download_extension_zip():
     Packages the browser extension directory into a ZIP archive on-the-fly
     and streams it as a downloadable attachment.
     """
-    current_dir = os.path.dirname(os.path.abspath(__file__))
-    candidate_paths = [
-        os.path.abspath(os.path.join(current_dir, "../../../../../extension")),
-        os.path.abspath(os.path.join(current_dir, "../../../../extension")),
-        os.path.abspath(os.path.join(os.getcwd(), "extension")),
-        os.path.abspath(os.path.join(os.getcwd(), "../extension")),
-        "/app/extension",
-        "/extension",
-    ]
-    extension_dir = None
-    for path in candidate_paths:
-        if os.path.isdir(path) and os.path.isfile(os.path.join(path, "manifest.json")):
-            extension_dir = path
-            break
+    try:
+        current_dir = os.path.dirname(os.path.abspath(__file__))
+        candidate_paths = [
+            os.path.abspath(os.path.join(current_dir, "../../../../../extension")),
+            os.path.abspath(os.path.join(current_dir, "../../../../extension")),
+            os.path.abspath(os.path.join(os.getcwd(), "extension")),
+            os.path.abspath(os.path.join(os.getcwd(), "../extension")),
+            "/app/extension",
+            "/extension",
+        ]
+        extension_dir = None
+        for path in candidate_paths:
+            if os.path.isdir(path) and os.path.isfile(os.path.join(path, "manifest.json")):
+                extension_dir = path
+                break
 
-    if not extension_dir:
-        raise HTTPException(
-            status_code=404,
-            detail="Extension source directory could not be located on the server."
+        if not extension_dir:
+            logger.error(f"Extension directory not found in candidate paths: {candidate_paths}")
+            raise HTTPException(
+                status_code=404,
+                detail="Extension source directory could not be located on the server."
+            )
+
+        zip_buffer = io.BytesIO()
+        with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
+            for root, _, files in os.walk(extension_dir):
+                for file in files:
+                    file_path = os.path.join(root, file)
+                    rel_path = os.path.relpath(file_path, extension_dir)
+                    zip_file.write(file_path, rel_path)
+
+        zip_buffer.seek(0)
+        return Response(
+            content=zip_buffer.getvalue(),
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": 'attachment; filename="universal-job-collector-extension.zip"',
+                "Access-Control-Expose-Headers": "Content-Disposition",
+            },
         )
-
-    zip_buffer = io.BytesIO()
-    with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
-        for root, _, files in os.walk(extension_dir):
-            for file in files:
-                file_path = os.path.join(root, file)
-                rel_path = os.path.relpath(file_path, extension_dir)
-                zip_file.write(file_path, rel_path)
-
-    zip_buffer.seek(0)
-    return Response(
-        content=zip_buffer.getvalue(),
-        media_type="application/zip",
-        headers={
-            "Content-Disposition": 'attachment; filename="universal-job-collector-extension.zip"',
-            "Access-Control-Expose-Headers": "Content-Disposition",
-        },
-    )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error packaging extension ZIP: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error packaging extension ZIP: {str(e)}"
+        )
 
 
 @router.post("/ingest", response_model=ExtensionIngestResponse)
