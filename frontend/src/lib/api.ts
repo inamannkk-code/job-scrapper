@@ -278,12 +278,27 @@ export const api = {
   getExtensionDownloadUrl: () => `/api/download-extension`,
   downloadExtension: async () => {
     if (typeof window !== "undefined") {
-      const link = document.createElement("a");
-      link.href = "/api/download-extension";
-      link.download = "universal-job-collector-extension.zip";
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      try {
+        const response = await fetch("/api/download-extension");
+        if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+        const blob = await response.blob();
+        const blobUrl = window.URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = blobUrl;
+        link.download = "universal-job-collector-extension.zip";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.URL.revokeObjectURL(blobUrl);
+      } catch (err) {
+        console.warn("Blob download failed, falling back to direct anchor download:", err);
+        const link = document.createElement("a");
+        link.href = "/api/download-extension";
+        link.download = "universal-job-collector-extension.zip";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      }
     }
   },
   getExtensionStatus: () => fetcher<{ status: string; ai_active: boolean }>("/extension/status"),
