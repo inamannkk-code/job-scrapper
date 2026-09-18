@@ -65,7 +65,10 @@ function buildCandidateUrls(rawUrl) {
   const expanded = [];
   for (const u of list) {
     expanded.push(u);
-    if (u.includes(":8000")) {
+    if (!u.match(/:\d+$/)) {
+      expanded.push(`${u}:8010`);
+      expanded.push(`${u}:3010`);
+    } else if (u.includes(":8000")) {
       expanded.push(u.replace(":8000", ":8010"));
     } else if (u.includes(":8010")) {
       expanded.push(u.replace(":8010", ":8000"));

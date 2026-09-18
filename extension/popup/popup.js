@@ -873,8 +873,16 @@ async function testBackendConnection() {
   const expanded = [];
   for (const u of candidateBases) {
     expanded.push(u);
-    if (u.includes(":8000")) expanded.push(u.replace(":8000", ":8010"));
-    else if (u.includes(":8010")) expanded.push(u.replace(":8010", ":8000"));
+    // If user provided server IP or domain without port, test both base, :8010, and /api/backend
+    if (!u.match(/:\d+$/)) {
+      expanded.push(`${u}:8010`);
+      expanded.push(`${u}:3010`);
+      expanded.push(`${u}/api/backend`);
+    } else if (u.includes(":8000")) {
+      expanded.push(u.replace(":8000", ":8010"));
+    } else if (u.includes(":8010")) {
+      expanded.push(u.replace(":8010", ":8000"));
+    }
   }
   const finalCandidates = [...new Set(expanded)];
 
@@ -883,26 +891,35 @@ async function testBackendConnection() {
   let matchedBase = null;
 
   for (const base of finalCandidates) {
-    const url = `${base}/api/v1/extension/status`;
-    try {
-      const headers = {};
-      if (els.apiKeyInput.value.trim()) {
-        headers["Authorization"] = `Bearer ${els.apiKeyInput.value.trim()}`;
+    // Generate candidate test endpoints (direct status, /api/v1/extension/status, /extension/status)
+    const endpointsToTry = [
+      `${base}/api/v1/extension/status`,
+      `${base}/extension/status`,
+      `${base}/api/extension/status`
+    ];
+
+    for (const testUrl of endpointsToTry) {
+      try {
+        const headers = {};
+        if (els.apiKeyInput.value.trim()) {
+          headers["Authorization"] = `Bearer ${els.apiKeyInput.value.trim()}`;
+        }
+        const resp = await fetch(testUrl, { headers });
+        if (resp.ok) {
+          const data = await resp.json();
+          els.settingsToast.className = "toast success";
+          els.settingsToast.innerText = `Connected to ${base}! AI: ${data.ai_active ? "Yes" : "No"}`;
+          connected = true;
+          matchedBase = base;
+          break;
+        } else {
+          lastError = `HTTP ${resp.status}`;
+        }
+      } catch (err) {
+        lastError = err.message;
       }
-      const resp = await fetch(url, { headers });
-      if (resp.ok) {
-        const data = await resp.json();
-        els.settingsToast.className = "toast success";
-        els.settingsToast.innerText = `Connected to ${base}! AI: ${data.ai_active ? "Yes" : "No"}`;
-        connected = true;
-        matchedBase = base;
-        break;
-      } else {
-        lastError = `HTTP ${resp.status}`;
-      }
-    } catch (err) {
-      lastError = err.message;
     }
+    if (connected) break;
   }
 
   if (connected && matchedBase && matchedBase !== rawUrl) {
