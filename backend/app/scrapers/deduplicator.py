@@ -19,7 +19,7 @@ from app.scrapers.normalizer import (
     normalize_remote_type,
     normalize_salary,
 )
-from app.services.ai_enricher import classify_job_deterministic
+from app.services.ai_enricher import AIEnrichmentService, classify_job_deterministic
 from app.services.smart_router import SmartRouterService
 
 
@@ -73,7 +73,6 @@ async def upsert_canonical_job(
       - Return (job, is_new=True).
     """
     now = datetime.datetime.now(datetime.timezone.utc)
-    dedup_hash = compute_dedup_hash(extracted.company, extracted.title, extracted.location)
 
     # Fetch Source for attribution and workspace isolation
     source_res = await db.execute(select(Source).where(Source.id == source_id))
@@ -81,6 +80,22 @@ async def upsert_canonical_job(
     workspace_id = source.workspace_id if source else "00000000-0000-0000-0000-000000000001"
     source_name_cached = (source.custom_name or source.name) if source else None
     source_url = source.url if source else None
+
+    # Pre-insertion AI Enrichment & Column Segregation via OpenRouter
+    try:
+        enriched_extracted = await AIEnrichmentService.enrich_job(
+            raw_text=extracted.description_markdown or "",
+            current_job=extracted,
+            workspace_id=workspace_id,
+            db=db,
+        )
+        if enriched_extracted:
+            extracted = enriched_extracted
+    except Exception:
+        pass  # Safe fallback to raw extracted data if AI service is disabled or unreachable
+
+    # Compute deterministic deduplication hash from enriched/segregated entity
+    dedup_hash = compute_dedup_hash(extracted.company, extracted.title, extracted.location)
 
     existing_job: Optional[Job] = None
 
@@ -179,8 +194,8 @@ async def upsert_canonical_job(
     # --- Case B: Brand New Position ---
     country, state, city = normalize_location(extracted.location)
     remote_type_enum = getattr(RemoteType, normalize_remote_type(extracted.remote_type or extracted.location), RemoteType.UNKNOWN)
-    exp_level_str = normalize_experience_level(extracted.title, extracted.description_markdown)
-    exp_level_enum = getattr(ExperienceLevel, exp_level_str, ExperienceLevel.UNKNOWN)
+    exp_level_str = extracted.experience_level or normalize_experience_level(extracted.title, extracted.description_markdown)
+    exp_level_enum = getattr(ExperienceLevel, str(exp_level_str).upper(), ExperienceLevel.UNKNOWN)
 
     sal_min = extracted.salary_min
     sal_max = extracted.salary_max

@@ -8,42 +8,33 @@ from app.scrapers.normalizer import (
     clean_extracted_title,
     clean_markdown_description,
     beautify_job_markdown,
+    normalize_employment_type,
+    normalize_experience_level,
     normalize_location,
     normalize_remote_type,
     normalize_salary,
 )
 
-SYSTEM_PROMPT = """You are an expert technical recruiter and executive job description editor.
-Given a raw job title and description, extract structured metadata and rewrite the description into a beautifully structured, highly readable format.
+SYSTEM_PROMPT = """You are a strict technical job description parser and structured data extraction engine.
+Your task is to analyze raw fetched job details, format the description cleanly into Markdown, and extract missing metadata fields ONLY if they are absent from the explicit input columns.
 
-Formatting Instructions for `clean_description_markdown`:
-1. Use clean bold headings with an empty line before and after:
-   **About the Role**
-
-   **Key Responsibilities**
-
-   **Qualifications & Requirements**
-
-   **Compensation & Benefits** (if mentioned)
-
-   **Additional Details** (shift, hybrid schedule, working hours)
-
-2. Under bulleted sections (**Key Responsibilities**, **Qualifications & Requirements**, **Compensation & Benefits**):
-   - Place EVERY bullet on its own new line starting with '• '.
-   - Bold key qualification keywords for readability (e.g. '• **ACCA / CPA:** Minimum 3 years...').
-3. ELIMINATE all clutter, boilerplate disclaimers, repeated job titles, 'Apply Now' buttons, code IDs, cookie notices, and dead links.
-4. Separate all sections with double line breaks for pristine readability.
+RULES FOR EXTRACTION:
+1. DO NOT ADD OR HALLUCINATE ANY INFORMATION FROM YOUR END. Rely strictly on facts present in the provided title and text.
+2. MISSING FIELDS FALLBACK: If salary/compensation, location, employment type, or experience level are missing/null in the input parameters but mentioned inside the raw job description, EXTRACT them into their respective JSON fields.
+3. FORMAT DESCRIPTION: Reorganize and clean the job description using GitHub Flavored Markdown (bold headers, bullet points `• `). Remove boilerplate ads, duplicate titles, and social sharing links. Do not add outside text.
 
 Return ONLY a valid JSON object matching this schema:
 {
-  "title": "Clean standardized job title without single-letter hyphens or code prefixes",
-  "hiring_company": "Hiring company name if mentioned, otherwise leave empty",
-  "location": "Standardized location (e.g. London, UK or Remote)",
-  "remote_type": "ONSITE" | "HYBRID" | "REMOTE",
-  "salary_raw": "Compensation text or 'Competitive'",
-  "primary_category": "Top-level domain: Sales | Accounting | Tax | Finance | Engineering | IT | Operations | HR | Legal",
-  "semantic_tags": ["Array of keywords and broader parent categories, e.g. ['Tax', 'Corporate Tax', 'Finance']"],
-  "clean_description_markdown": "Beautifully structured Markdown text with bold section titles (**Title**) and bullet points (• ) separated by clean blank lines"
+  "title": "Clean standardized job title",
+  "hiring_company": "Hiring company name if mentioned in text/title, otherwise null",
+  "location": "Job location (city, state, country, or Remote) if mentioned in text, otherwise null",
+  "remote_type": "ONSITE" | "HYBRID" | "REMOTE" | "UNKNOWN",
+  "employment_type": "FULL_TIME" | "PART_TIME" | "CONTRACT" | "INTERNSHIP" | "TEMPORARY" | "UNKNOWN",
+  "experience_level": "ENTRY" | "JUNIOR" | "MID" | "SENIOR" | "LEAD" | "EXECUTIVE" | "UNKNOWN",
+  "salary_raw": "Extracted compensation/salary text if present anywhere in description or title (e.g. '$90k - $120k/yr', '£65,000', '€50/hr'), otherwise null",
+  "primary_category": "Sales | Accounting | Tax | Finance | Engineering | IT | Operations | HR | Legal | General",
+  "semantic_tags": ["Array of extracted keywords and parent domain categories"],
+  "clean_description_markdown": "Clean Markdown description using ONLY facts from the source text, divided into **About the Role**, **Responsibilities**, **Requirements**, **Compensation & Benefits** (if present)."
 }
 """
 
@@ -61,10 +52,20 @@ def classify_job_deterministic(title: str, text: Optional[str] = None) -> Dict[s
         if cand.lower() not in ["the", "this", "our", "a", "an", "we", "us", "overview", "role"]:
             hiring_comp = cand
     
+    # Try extracting location text via regex if present in description
+    loc_match = re.search(r"location:\s*([^\n\r]+)", text or "", re.IGNORECASE)
+    extracted_loc = loc_match.group(1).strip() if loc_match else None
+
+    # Try extracting raw salary text via regex if present in description
+    sal_match = re.search(r"(?:[\$£€]\s?\d{2,3}(?:,\d{3})*(?:\.\d{2})?|\d{2,3}\s?k)(?:\s?-\s?(?:[\$£€]\s?\d{2,3}(?:,\d{3})*|\d{2,3}\s?k))?\s?(?:per\s?year|/yr|annually|p\.a\.|/hr|per\s?hour)?", text or "", re.IGNORECASE)
+    salary_raw = sal_match.group(0).strip() if sal_match else None
+
     if any(k in combined for k in ["transfer pricing", "direct tax", "indirect tax", "taxation", "tax manager", "tax executive", "gst", "corporate tax", "international tax"]):
         return {
-            "title": clean_extracted_title(title),
+            "title": title.strip() if title else "Untitled Position",
             "hiring_company": hiring_comp,
+            "location": extracted_loc,
+            "salary_raw": salary_raw,
             "primary_category": "Tax",
             "semantic_tags": ["Tax", "Finance", "Accounting", "Corporate Tax", "Direct Tax", "Transfer Pricing"],
             "clean_description_markdown": clean_text,
@@ -78,48 +79,60 @@ def classify_job_deterministic(title: str, text: Optional[str] = None) -> Dict[s
         if "bookkeep" in combined:
             tags.extend(["Bookkeeping", "General Ledger"])
         return {
-            "title": clean_extracted_title(title),
+            "title": title.strip() if title else "Untitled Position",
             "hiring_company": hiring_comp,
+            "location": extracted_loc,
+            "salary_raw": salary_raw,
             "primary_category": "Finance",
             "semantic_tags": tags,
             "clean_description_markdown": clean_text,
         }
     elif any(k in combined for k in ["sage intacct", "erp", "sap", "oracle netsuite", "salesforce", "systems specialist", "it procurement"]):
         return {
-            "title": clean_extracted_title(title),
+            "title": title.strip() if title else "Untitled Position",
             "hiring_company": hiring_comp,
+            "location": extracted_loc,
+            "salary_raw": salary_raw,
             "primary_category": "IT",
             "semantic_tags": ["IT", "Finance", "ERP", "Financial Systems", "Software"],
             "clean_description_markdown": clean_text,
         }
     elif any(k in combined for k in ["software", "developer", "engineer", "frontend", "backend", "full stack", "react", "python", "devops", "systems engineer"]):
         return {
-            "title": clean_extracted_title(title),
+            "title": title.strip() if title else "Untitled Position",
             "hiring_company": hiring_comp,
+            "location": extracted_loc,
+            "salary_raw": salary_raw,
             "primary_category": "Engineering",
             "semantic_tags": ["Engineering", "Software", "Development", "IT"],
             "clean_description_markdown": clean_text,
         }
     elif any(k in combined for k in ["business development", "sales", "account executive", "growth", "bdr", "sdr", "fabric", "furnishing", "commercial"]):
         return {
-            "title": clean_extracted_title(title),
+            "title": title.strip() if title else "Untitled Position",
             "hiring_company": hiring_comp,
+            "location": extracted_loc,
+            "salary_raw": salary_raw,
             "primary_category": "Sales",
             "semantic_tags": ["Sales", "Business Development", "Commercial"],
             "clean_description_markdown": clean_text,
         }
     elif any(k in combined for k in ["customer support", "customer success", "support executive", "client service"]):
         return {
-            "title": clean_extracted_title(title),
+            "title": title.strip() if title else "Untitled Position",
             "hiring_company": hiring_comp,
+            "location": extracted_loc,
+            "salary_raw": salary_raw,
             "primary_category": "Operations",
             "semantic_tags": ["Operations", "Customer Support", "Service Delivery"],
             "clean_description_markdown": clean_text,
         }
     
     return {
-        "title": clean_extracted_title(title),
+        "title": title.strip() if title else "Untitled Position",
         "hiring_company": hiring_comp,
+        "location": extracted_loc,
+        "salary_raw": salary_raw,
         "primary_category": "General",
         "semantic_tags": ["General"],
         "clean_description_markdown": clean_text,
@@ -127,16 +140,19 @@ def classify_job_deterministic(title: str, text: Optional[str] = None) -> Dict[s
 
 
 FREE_FALLBACK_MODELS = [
-    "openrouter/free",
+    "openrouter/auto",
+    "google/gemini-2.0-flash-lite-preview-02-05:free",
+    "qwen/qwen-2.5-coder-32b-instruct:free",
+    "mistralai/mistral-small-24b-instruct-2501:free"
 ]
 
 
-async def enrich_job_with_ai(raw_title: str, raw_content: str, workspace_id: Optional[str] = None) -> Dict[str, Any]:
-    client, primary_model = await get_ai_client(workspace_id)
+async def enrich_job_with_ai(raw_title: str, raw_content: str, workspace_id: Optional[str] = None, db: Optional[Any] = None) -> Dict[str, Any]:
+    client, primary_model = await get_ai_client(workspace_id, db=db)
     if not client:
         return classify_job_deterministic(raw_title, raw_content)
 
-    models_to_attempt = [primary_model] if primary_model else ["openrouter/free"]
+    models_to_attempt = [primary_model] if primary_model else FREE_FALLBACK_MODELS
 
     for current_model in models_to_attempt:
         try:
@@ -147,13 +163,13 @@ async def enrich_job_with_ai(raw_title: str, raw_content: str, workspace_id: Opt
                         model=current_model,
                         messages=[
                             {"role": "system", "content": SYSTEM_PROMPT},
-                            {"role": "user", "content": f"Title: {raw_title}\n\nJob Content:\n{raw_content[:4000]}"}
+                            {"role": "user", "content": f"Title: {raw_title}\n\nJob Content:\n{raw_content[:5000]}"}
                         ],
                         response_format={"type": "json_object"},
                         temperature=0.1,
-                        max_tokens=1500,
+                        max_tokens=1800,
                     ),
-                    timeout=5.0,
+                    timeout=8.0,
                 )
             except Exception as fmt_err:
                 err_lower = str(fmt_err).lower()
@@ -161,18 +177,18 @@ async def enrich_job_with_ai(raw_title: str, raw_content: str, workspace_id: Opt
                     print(f"AI Provider Rate Limit (429): {fmt_err}. Falling back to instant deterministic beautification.")
                     return classify_job_deterministic(raw_title, raw_content)
 
-                if "response_format" in err_lower or "400" in err_lower:
+                if "response_format" in err_lower or "400" in err_lower or "404" in err_lower:
                     response = await asyncio.wait_for(
                         client.chat.completions.create(
                             model=current_model,
                             messages=[
                                 {"role": "system", "content": SYSTEM_PROMPT},
-                                {"role": "user", "content": f"Title: {raw_title}\n\nJob Content:\n{raw_content[:4000]}"}
+                                {"role": "user", "content": f"Title: {raw_title}\n\nJob Content:\n{raw_content[:5000]}"}
                             ],
                             temperature=0.1,
-                            max_tokens=1500,
+                            max_tokens=1800,
                         ),
-                        timeout=5.0,
+                        timeout=8.0,
                     )
                 else:
                     raise fmt_err
@@ -220,41 +236,95 @@ class AIEnrichmentService:
         cls,
         raw_title: str,
         raw_content: str,
-        workspace_id: Optional[str] = None
+        workspace_id: Optional[str] = None,
+        db: Optional[Any] = None
     ) -> Dict[str, Any]:
-        return await enrich_job_with_ai(raw_title, raw_content, workspace_id)
+        return await enrich_job_with_ai(raw_title, raw_content, workspace_id, db=db)
 
     @classmethod
     async def enrich_job(
         cls,
         raw_text: str,
         current_job: Optional[ExtractedJob] = None,
-        workspace_id: Optional[str] = None
+        workspace_id: Optional[str] = None,
+        db: Optional[Any] = None
     ) -> Optional[ExtractedJob]:
         raw_title = current_job.title if current_job else ""
         content_to_enrich = raw_text or (current_job.description_markdown if current_job else "")
         try:
-            ai_data = await enrich_job_with_ai(raw_title, content_to_enrich, workspace_id)
+            ai_data = await enrich_job_with_ai(raw_title, content_to_enrich, workspace_id, db=db)
         except Exception:
             return current_job
 
         if not ai_data:
             return current_job
 
-        title = clean_extracted_title(ai_data.get("title") or (current_job.title if current_job else "Untitled Position"))
-        hiring_comp = (current_job.company if current_job and current_job.company else None) or ai_data.get("hiring_company") or "Unknown Company"
-        loc_candidate = ai_data.get("location")
-        if loc_candidate and loc_candidate.lower() in ["not specified", "unspecified", "unknown"]:
-            loc_candidate = None
-        location = (current_job.location if current_job and current_job.location else None) or loc_candidate or "Remote"
-        remote_type = (current_job.remote_type if current_job and current_job.remote_type else None) or ai_data.get("remote_type") or "ONSITE"
-        salary_raw = (current_job.salary_raw if current_job and current_job.salary_raw else None) or ai_data.get("salary_raw")
+        # Rule 1: Title Precedence (Keep existing explicit title)
+        if current_job and current_job.title and current_job.title.strip():
+            title = current_job.title
+        else:
+            title = clean_extracted_title(ai_data.get("title") or "Untitled Position")
+
+        # Rule 2: Company Precedence (Keep existing explicit company if present)
+        if current_job and current_job.company and current_job.company.strip() and current_job.company != "Unknown Company":
+            hiring_comp = current_job.company
+        else:
+            hiring_comp = ai_data.get("hiring_company") or "Unknown Company"
+
+        # Rule 3: Location Precedence (Keep existing explicit location if present)
+        if current_job and current_job.location and current_job.location.strip() and current_job.location.lower() not in ["not specified", "unspecified", "unknown"]:
+            location = current_job.location
+        else:
+            loc_candidate = ai_data.get("location")
+            if loc_candidate and loc_candidate.lower() in ["not specified", "unspecified", "unknown"]:
+                loc_candidate = None
+            location = loc_candidate or "Remote"
+
+        # Rule 4: Remote Type Precedence (Keep existing explicit remote_type if present)
+        if current_job and current_job.remote_type and str(current_job.remote_type).upper() not in ["UNKNOWN", "NONE", ""]:
+            remote_type = current_job.remote_type
+        else:
+            remote_type = ai_data.get("remote_type") or "ONSITE"
+
+        # Rule 5: Salary Precedence (Keep existing explicit salary if present; extract from description ONLY if missing)
+        if current_job and (current_job.salary_raw or current_job.salary_min or current_job.salary_max):
+            salary_raw = current_job.salary_raw
+            sal_min = current_job.salary_min
+            sal_max = current_job.salary_max
+            curr = current_job.salary_currency or "USD"
+        else:
+            salary_raw = ai_data.get("salary_raw")
+            sal_min, sal_max, curr, sal_cleaned = normalize_salary(salary_raw)
+            if sal_cleaned:
+                salary_raw = sal_cleaned
+
+        # Rule 6: Employment Type Precedence (Keep existing explicit employment_type if present)
+        if current_job and current_job.employment_type and str(current_job.employment_type).upper() not in ["UNKNOWN", "NONE", ""]:
+            employment_type = current_job.employment_type
+        else:
+            emp_type_candidate = ai_data.get("employment_type")
+            if emp_type_candidate and emp_type_candidate != "UNKNOWN":
+                employment_type = normalize_employment_type(emp_type_candidate)
+            else:
+                employment_type = "FULL_TIME"
+
+        # Rule 7: Experience Level Precedence (Keep existing explicit experience_level if present)
+        if current_job and current_job.experience_level and str(current_job.experience_level).upper() not in ["UNKNOWN", "NONE", ""]:
+            experience_level = current_job.experience_level
+        else:
+            exp_level_candidate = ai_data.get("experience_level")
+            if exp_level_candidate and exp_level_candidate != "UNKNOWN":
+                experience_level = exp_level_candidate
+            else:
+                experience_level = normalize_experience_level(title, content_to_enrich)
+
         primary_cat = ai_data.get("primary_category") or "Finance"
         tags = ai_data.get("semantic_tags") or []
+
+        # Rule 8: Always format description Markdown cleanly
         clean_desc = ai_data.get("clean_description_markdown") or clean_markdown_description(content_to_enrich, title=title)
 
         country, state, city = normalize_location(location)
-        sal_min, sal_max, curr, sal_cleaned = normalize_salary(salary_raw)
 
         meta = (current_job.extracted_metadata if current_job else {}).copy()
         meta.update({
@@ -271,12 +341,12 @@ class AIEnrichmentService:
             state=state,
             city=city,
             remote_type=normalize_remote_type(f"{title} {location} {remote_type}"),
-            employment_type=current_job.employment_type if current_job else "FULL_TIME",
-            experience_level=current_job.experience_level if current_job else "MID",
-            salary_min=sal_min or (current_job.salary_min if current_job else None),
-            salary_max=sal_max or (current_job.salary_max if current_job else None),
+            employment_type=employment_type,
+            experience_level=experience_level,
+            salary_min=sal_min,
+            salary_max=sal_max,
             salary_currency=curr,
-            salary_raw=sal_cleaned or salary_raw,
+            salary_raw=salary_raw,
             description_markdown=clean_desc,
             apply_url=current_job.apply_url if current_job else "",
             external_job_id=current_job.external_job_id if current_job else None,

@@ -169,7 +169,7 @@ class AIClientService:
             }
 
 
-async def get_ai_client(workspace_id: Optional[str] = None) -> Tuple[Optional[Any], Optional[str]]:
+async def get_ai_client(workspace_id: Optional[str] = None, db: Optional[Any] = None) -> Tuple[Optional[Any], Optional[str]]:
     """
     Returns an AsyncOpenAI client instance configured for OpenRouter / Gemini / OpenAI / active provider along with the model.
     """
@@ -178,7 +178,7 @@ async def get_ai_client(workspace_id: Optional[str] = None) -> Tuple[Optional[An
     except ImportError:
         return None, None
 
-    app_set = await AIClientService.get_settings_for_workspace(workspace_id)
+    app_set = await AIClientService.get_settings_for_workspace(workspace_id, db=db)
     decrypted = decrypt_api_key(app_set.api_key_encrypted) if app_set else None
 
     # Priority:
@@ -209,12 +209,12 @@ async def get_ai_client(workspace_id: Optional[str] = None) -> Tuple[Optional[An
         api_key = settings.OPENROUTER_API_KEY
         provider = "openrouter"
         base_url = "https://openrouter.ai/api/v1"
-        model = "openrouter/free"
+        model = "openrouter/auto"
     elif decrypted:
         api_key = decrypted
         provider = app_set.ai_provider or "openrouter"
         base_url = app_set.api_base_url or "https://openrouter.ai/api/v1"
-        model = app_set.selected_model or "openrouter/free"
+        model = app_set.selected_model or "openrouter/auto"
 
     if not api_key:
         return None, None
@@ -231,7 +231,7 @@ async def get_ai_client(workspace_id: Optional[str] = None) -> Tuple[Optional[An
     elif not base_url:
         base_url = "https://openrouter.ai/api/v1"
         if not model:
-            model = "openrouter/free"
+            model = "openrouter/auto"
 
     client = AsyncOpenAI(
         base_url=base_url.rstrip("/"),
