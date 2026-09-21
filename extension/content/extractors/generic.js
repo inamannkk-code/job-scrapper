@@ -21,14 +21,19 @@ window.GenericExtractor = {
       .filter(l => (
         l.length >= 3 &&
         l.length <= 180 &&
-        !/^(today|yesterday|\d+\s*(?:days?|hours?|mins?)\s*ago|remote|hybrid|on-site|full[\s-]time|part[\s-]time|contract|permanent|\$|€|£|₹|apply|save|view|featured|urgently hiring)/i.test(l)
+        !/^(today|yesterday|\d+\s*(?:days?|hours?|mins?)\s*ago|remote|hybrid|on-site|full[\s-]time|part[\s-]time|contract|permanent|\$|€|£|₹|apply|save|view|featured|urgently hiring|share|share job|save job|read more|apply now|favorite search|create alert|sort)/i.test(l)
       ));
 
     if (lines.length > 0) {
       return lines[0];
     }
 
-    return (link.innerText || link.textContent || "").trim().slice(0, 150);
+    const fallbackText = (link.innerText || link.textContent || "").trim();
+    if (/^(save job|share job|apply now|read more|save|share|apply)$/i.test(fallbackText)) {
+      return "";
+    }
+
+    return fallbackText.slice(0, 150);
   },
 
   extract: function (rootDoc = document, baseUrl = (window.location ? window.location.href : "")) {
@@ -133,7 +138,10 @@ window.GenericExtractor = {
   extractFromCard: function (card, link, resolvedUrl, rootDoc) {
     const doc = rootDoc || document;
     const rawTitle = this.getCleanTitle(link);
-    if (!rawTitle) return null;
+    if (!rawTitle || rawTitle.length < 3) return null;
+    if (/^(save job|share job|apply now|read more|save|share|apply|favorite search|create alert|sort)$/i.test(rawTitle.trim())) {
+      return null;
+    }
 
     const searchScope = (card && card !== link) ? card : link;
 
