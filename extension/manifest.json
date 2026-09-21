@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Universal Job Collector",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Universal job capture agent for Job Scraper platform with 3-tier extraction and offline queue.",
   "permissions": [
     "activeTab",
