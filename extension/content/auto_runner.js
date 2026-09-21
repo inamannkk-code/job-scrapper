@@ -593,11 +593,25 @@ window.JobAutoRunner = {
       "ul[class*='job-list']", "div[class*='job-list']",
       "div[class*='results-list']", "div[class*='scaffold-layout__list']",
       "div[class*='left-pane']", "div[class*='LeftPane']",
-      "ul.jobs-search__results-list", "[data-testid='job-list']"
+      "div[class*='search-results']", "div[class*='job-results']",
+      "ul.jobs-search__results-list", "[data-testid='job-list']",
+      "aside[class*='list']", "section[class*='list']"
     ];
     for (const sel of selectors) {
       const el = document.querySelector(sel);
       if (el) return el;
+    }
+
+    // Fallback: Find container holding first repeating job card element
+    const firstCard = document.querySelector("a[href*='/job/'], [class*='jobCard'], [class*='job-card'], [class*='resultContent']");
+    if (firstCard) {
+      let curr = firstCard.parentElement;
+      while (curr && curr !== document.body) {
+        if (curr.scrollHeight > curr.clientHeight + 80 || (curr.children && curr.children.length >= 3)) {
+          return curr;
+        }
+        curr = curr.parentElement;
+      }
     }
     return null;
   },
@@ -606,11 +620,11 @@ window.JobAutoRunner = {
     const listContainer = this.findListContainer();
     const scope = listContainer || document;
     const cards = Array.from(scope.querySelectorAll(
-      "li[class*='job'], div[class*='job-card'], div[class*='jobCard'], div[class*='resultContent'], [data-job-id], li.jobs-search-results__list-item, div.jobsearch-SerpJobCard, li.opening"
+      "li[class*='job'], div[class*='job-card'], div[class*='jobCard'], div[class*='job_card'], div[class*='job-item'], div[class*='resultContent'], [data-job-id], li.jobs-search-results__list-item, div.jobsearch-SerpJobCard, li.opening, article"
     ));
 
     return cards.filter(c => {
-      const link = c.querySelector("a[href*='/job/'], a[href*='/jobs/'], a[class*='title'], a[class*='job-title'], h2 a, h3 a, a");
+      const link = c.querySelector("a[href], a[class*='title'], a[class*='job-title'], h2 a, h3 a, a");
       return Boolean(link && this.isVisible(c));
     });
   },
