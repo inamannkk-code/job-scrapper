@@ -743,27 +743,43 @@ async function runAiExtraction() {
 
       if (res && res.success && res.data) {
         const extracted = res.data;
-        const jobItem = {
-          title: extracted.title,
-          company: extracted.company,
-          location: extracted.location || "Not specified",
-          salary: extracted.salary,
-          employment_type: extracted.employment_type,
-          remote_type: extracted.remote_type,
-          description: extracted.description,
-          job_url: extracted.apply_url || pageData.source_url,
-          extractor: "ai-fallback"
-        };
+        let jobList = [];
+
+        if (extracted.jobs && Array.isArray(extracted.jobs) && extracted.jobs.length > 0) {
+          jobList = extracted.jobs.map(j => ({
+            title: j.title,
+            company: j.company || "Unknown",
+            location: j.location || "Not specified",
+            salary: j.salary,
+            employment_type: j.employment_type,
+            remote_type: j.remote_type || "UNKNOWN",
+            description: j.description,
+            job_url: j.job_url || pageData.source_url,
+            extractor: "ai-fallback-listing"
+          }));
+        } else {
+          jobList = [{
+            title: extracted.title,
+            company: extracted.company,
+            location: extracted.location || "Not specified",
+            salary: extracted.salary,
+            employment_type: extracted.employment_type,
+            remote_type: extracted.remote_type,
+            description: extracted.description,
+            job_url: extracted.apply_url || pageData.source_url,
+            extractor: "ai-fallback-detail"
+          }];
+        }
 
         currentDetection = {
           strategy: "ai-fallback",
-          page_type: "detail",
-          jobs: [jobItem],
+          page_type: extracted.page_type || (jobList.length > 1 ? "listing" : "detail"),
+          jobs: jobList,
           source: { url: pageData.source_url, domain: pageData.domain }
         };
 
         renderDetectionResults(currentDetection);
-        showToast("✓ Successfully extracted structured role via AI!", "success");
+        showToast(`✓ Successfully extracted ${jobList.length} role(s) via AI!`, "success");
       } else {
         showToast(`AI extraction failed: ${res?.error || "Unknown error"}`, "error");
       }

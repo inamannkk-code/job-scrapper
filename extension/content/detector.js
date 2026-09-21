@@ -98,7 +98,9 @@ window.JobPageDetector = {
       "[data-testid='job-details-pane']", ".job-description-view",
       ".job-view-layout", "div[class*='job-details']",
       "div[class*='jobDetails']", "aside[class*='detail']",
-      "div[class*='right-pane']", "div[class*='RightPane']"
+      "div[class*='right-pane']", "div[class*='RightPane']",
+      "[class*='job-summary']", "[class*='jobSummary']",
+      "[class*='job-view']", "[class*='jobView']"
     ];
 
     let hasDetailPane = false;
@@ -114,7 +116,7 @@ window.JobPageDetector = {
 
     // Check for listing cards beside it
     const cards = document.querySelectorAll(
-      "a[href*='/job/'], a[href*='/jobs/'], [class*='jobCard'], [class*='job-card'], [class*='resultContent'], li.jobs-search-results__list-item"
+      "a[href*='/job/'], a[href*='/jobs/'], [class*='jobCard'], [class*='job-card'], [class*='job_card'], [class*='job-item'], [class*='resultContent'], li.jobs-search-results__list-item"
     );
     return cards.length >= 2;
   },

@@ -527,23 +527,38 @@ async def ai_extract_from_text(
     # If provider is active, ask LLM for structured extraction & selector inference
     if provider:
         prompt = f"""You are an expert job posting parser and web scraper engineer. Extract structured job details and infer CSS selectors from the following page content.
+If the content contains a LISTING of multiple job postings, extract ALL visible jobs into the "jobs" array. If it is a SINGLE job detail page, populate the top-level job fields and leave "jobs" as null.
+
 Page Title: {req.page_title or 'Job Posting'}
 Source URL: {req.source_url}
 
 Text Content:
-{req.content[:6000]}
+{req.content[:8000]}
 {html_context}
 
 Return a valid JSON object matching EXACTLY this schema:
 {{
-  "title": "Exact job title",
-  "company": "Company or organization hiring",
-  "location": "City, State, Country or Remote",
-  "salary": "Compensation or salary range if specified, otherwise null",
+  "page_type": "listing | detail",
+  "title": "Job title if single posting, else null",
+  "company": "Company name if single posting, else null",
+  "location": "Location if single posting, else null",
+  "salary": "Salary if single posting, else null",
   "employment_type": "Full-time | Part-time | Contract | Internship | null",
   "remote_type": "REMOTE | HYBRID | ONSITE | UNKNOWN",
-  "description": "Clean summary and responsibilities in markdown bullet points",
-  "apply_url": "Direct application URL or link if found in text, else '{req.source_url}'",
+  "description": "Full description markdown if single posting, else null",
+  "apply_url": "Direct application URL if single posting, else null",
+  "jobs": [
+    {{
+      "title": "Exact job title",
+      "company": "Company or organization hiring",
+      "location": "City, State, Country or Remote",
+      "salary": "Compensation range or null",
+      "employment_type": "Full-time | Part-time | Contract | null",
+      "remote_type": "REMOTE | HYBRID | ONSITE | UNKNOWN",
+      "description": "Short snippet or overview",
+      "job_url": "Direct link or application URL"
+    }}
+  ],
   "learned_selectors": {{
     "card_selector": "CSS selector for repeating job cards if listing page, else null",
     "title_selector": "CSS selector for job title element",
@@ -594,17 +609,36 @@ Return a valid JSON object matching EXACTLY this schema:
                 except Exception as save_err:
                     logger.warning(f"Could not save learned site profile for {domain}: {save_err}")
 
+            raw_jobs = parsed.get("jobs") or []
+            parsed_job_items = []
+            for j in raw_jobs:
+                if isinstance(j, dict) and j.get("title"):
+                    parsed_job_items.append(ExtensionJobItem(
+                        title=j.get("title"),
+                        company=j.get("company") or "Unknown",
+                        location=j.get("location") or "Not specified",
+                        salary=j.get("salary"),
+                        employment_type=j.get("employment_type"),
+                        remote_type=j.get("remote_type") or "UNKNOWN",
+                        description=j.get("description"),
+                        job_url=j.get("job_url") or req.source_url,
+                    ))
+
+            page_type = parsed.get("page_type") or ("listing" if len(parsed_job_items) > 1 else "detail")
+
             return ExtensionAIExtractResponse(
-                title=parsed.get("title") or req.page_title or "Extracted Role",
-                company=parsed.get("company") or "Unknown",
-                location=parsed.get("location"),
-                salary=parsed.get("salary"),
-                employment_type=parsed.get("employment_type"),
-                remote_type=parsed.get("remote_type") or "UNKNOWN",
-                description=parsed.get("description"),
+                title=parsed.get("title") or (parsed_job_items[0].title if parsed_job_items else req.page_title or "Extracted Role"),
+                company=parsed.get("company") or (parsed_job_items[0].company if parsed_job_items else "Unknown"),
+                location=parsed.get("location") or (parsed_job_items[0].location if parsed_job_items else None),
+                salary=parsed.get("salary") or (parsed_job_items[0].salary if parsed_job_items else None),
+                employment_type=parsed.get("employment_type") or (parsed_job_items[0].employment_type if parsed_job_items else None),
+                remote_type=parsed.get("remote_type") or (parsed_job_items[0].remote_type if parsed_job_items else "UNKNOWN"),
+                description=parsed.get("description") or (parsed_job_items[0].description if parsed_job_items else None),
                 apply_url=parsed.get("apply_url") or req.source_url,
-                confidence_score=0.92,
+                confidence_score=0.95,
                 extracted_via="ai",
+                page_type=page_type,
+                jobs=parsed_job_items if len(parsed_job_items) > 0 else None,
                 learned_selectors=selectors,
             )
         except Exception as e:

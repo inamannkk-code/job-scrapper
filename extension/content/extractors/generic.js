@@ -41,10 +41,28 @@ window.GenericExtractor = {
       "a[href*='/job/']", "a[href*='/jobs/']", "a[href*='/career/']",
       "a[href*='/careers/']", "a[href*='/position/']", "a[href*='/positions/']",
       "a[href*='/opening/']", "a[href*='/vacancy/']", "a[data-job-id]",
-      "a[id*='job']", "a[class*='job-title']", "a[class*='jobTitle']"
+      "a[id*='job']", "a[class*='job-title']", "a[class*='jobTitle']",
+      "a[class*='job-card']", "a[class*='jobCard']", "a[class*='job_card']",
+      "a[href*='job-results']", "a[href*='job-details']", "a[href*='job_details']",
+      "a[href*='#/job']", "a[href*='#job']", "a[href*='jobId=']", "a[href*='job_id=']",
+      "a[href*='position_id=']", "a[href*='/viewjob']", "a[href*='/rc/clk']",
+      "a[data-jk]", "a[data-qa*='job-title']", "a[data-testid*='job-title']"
     ];
 
-    const links = Array.from(doc.querySelectorAll(jobLinkSelectors.join(", ")));
+    let links = Array.from(doc.querySelectorAll(jobLinkSelectors.join(", ")));
+
+    // Fallback search: If link query returned < 2 links, look for links inside repeating card elements
+    if (links.length < 2) {
+      const cardContainers = Array.from(doc.querySelectorAll(
+        "[class*='job-card'], [class*='jobCard'], [class*='resultContent'], [class*='jobItem'], [class*='job-item'], [class*='job_item'], li[class*='job'], article[class*='job'], div[class*='job-list'] > div"
+      ));
+      cardContainers.forEach(card => {
+        const candidateLink = card.querySelector("a[href]");
+        if (candidateLink && !links.includes(candidateLink)) {
+          links.push(candidateLink);
+        }
+      });
+    }
 
     // Filter out generic navigation links like "/jobs" or "/careers"
     const validJobLinks = links.filter(link => {
@@ -52,6 +70,7 @@ window.GenericExtractor = {
       if (!rawHref) return false;
       const lower = rawHref.toLowerCase();
       if (
+        lower === "#" || lower.startsWith("javascript:") ||
         lower.endsWith("/jobs") || lower.endsWith("/jobs/") ||
         lower.endsWith("/careers") || lower.endsWith("/careers/") ||
         lower.endsWith("/positions") || lower.endsWith("/positions/")
