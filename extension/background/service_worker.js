@@ -56,6 +56,9 @@ function buildCandidateUrls(rawUrl) {
   }
 
   const list = [cleaned];
+  if (cleaned.endsWith("/api/backend")) {
+    list.push(cleaned.slice(0, -"/api/backend".length).replace(/\/+$/, ""));
+  }
   if (cleaned.includes("localhost")) {
     list.push(cleaned.replace("localhost", "127.0.0.1"));
   } else if (cleaned.includes("127.0.0.1")) {
@@ -65,9 +68,9 @@ function buildCandidateUrls(rawUrl) {
   const expanded = [];
   for (const u of list) {
     expanded.push(u);
-    if (!u.match(/:\d+$/)) {
+    if (!u.match(/:\d+$/) && !u.includes("/api/backend")) {
       expanded.push(`${u}:8010`);
-      expanded.push(`${u}:3010`);
+      expanded.push(`${u}:8000`);
     } else if (u.includes(":8000")) {
       expanded.push(u.replace(":8000", ":8010"));
     } else if (u.includes(":8010")) {
