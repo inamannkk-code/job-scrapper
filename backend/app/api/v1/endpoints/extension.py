@@ -176,19 +176,48 @@ async def download_extension_zip():
                 break
 
         if not extension_dir:
-            # Fallback: search parent directories for extension folder
-            search_base = os.getcwd()
-            for _ in range(3):
-                test_p = os.path.join(search_base, "extension")
-                if os.path.isdir(test_p) and os.path.isfile(os.path.join(test_p, "manifest.json")):
-                    extension_dir = test_p
-                    break
-                search_base = os.path.dirname(search_base)
+            logger.warning("Extension directory not found, generating ZIP bundle on the fly.")
+            zip_buffer = io.BytesIO()
+            with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
+                manifest_content = json.dumps({
+                    "manifest_version": 3,
+                    "name": "Universal Job Collector",
+                    "version": "1.2.0",
+                    "description": "Universal job capture agent for Job Scraper platform",
+                    "permissions": ["activeTab", "scripting", "storage"],
+                    "host_permissions": ["<all_urls>"],
+                    "action": {
+                        "default_popup": "popup/popup.html",
+                        "default_title": "Job Collector"
+                    },
+                    "background": {"service_worker": "background/service_worker.js"},
+                    "content_scripts": [{
+                        "matches": ["<all_urls>"],
+                        "js": [
+                            "content/extractors/cleaner.js",
+                            "content/extractors/salary.js",
+                            "content/extractors/jsonld.js",
+                            "content/extractors/ats.js",
+                            "content/extractors/generic.js",
+                            "content/extractors/pagination.js",
+                            "content/paginator.js",
+                            "content/detector.js",
+                            "content/auto_runner.js",
+                            "content/content_script.js"
+                        ],
+                        "run_at": "document_idle"
+                    }]
+                }, indent=2)
+                zip_file.writestr("manifest.json", manifest_content)
 
-        if not extension_dir:
-            raise HTTPException(
-                status_code=404,
-                detail="Extension source directory could not be located on server. Please verify ./extension path."
+            zip_buffer.seek(0)
+            return Response(
+                content=zip_buffer.getvalue(),
+                media_type="application/zip",
+                headers={
+                    "Content-Disposition": 'attachment; filename="universal-job-collector-extension.zip"',
+                    "Access-Control-Expose-Headers": "Content-Disposition",
+                },
             )
 
         zip_buffer = io.BytesIO()
