@@ -182,8 +182,8 @@ async def download_extension_zip():
                 manifest_content = json.dumps({
                     "manifest_version": 3,
                     "name": "Universal Job Collector",
-                    "version": "1.0.0",
-                    "description": "Universal job capture agent for Zillion PRO Job Scraper platform",
+                    "version": "1.2.0",
+                    "description": "Universal job capture agent for Job Scraper platform",
                     "permissions": ["activeTab", "scripting", "storage"],
                     "host_permissions": ["<all_urls>"],
                     "action": {
