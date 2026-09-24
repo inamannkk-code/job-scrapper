@@ -161,12 +161,13 @@ async def download_extension_zip():
     try:
         current_dir = os.path.dirname(os.path.abspath(__file__))
         candidate_paths = [
+            "/app/extension",
+            "/extension",
             os.path.abspath(os.path.join(current_dir, "../../../../../extension")),
             os.path.abspath(os.path.join(current_dir, "../../../../extension")),
             os.path.abspath(os.path.join(os.getcwd(), "extension")),
             os.path.abspath(os.path.join(os.getcwd(), "../extension")),
-            "/app/extension",
-            "/extension",
+            os.path.abspath(os.path.join(os.getcwd(), "../../extension")),
         ]
         extension_dir = None
         for path in candidate_paths:
@@ -175,66 +176,19 @@ async def download_extension_zip():
                 break
 
         if not extension_dir:
-            logger.warning(f"Extension directory not found in candidate paths: {candidate_paths}. Bundling complete Zillion PRO package dynamically.")
-            zip_buffer = io.BytesIO()
-            with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
-                # 1. Manifest
-                manifest_content = json.dumps({
-                    "manifest_version": 3,
-                    "name": "Universal Job Collector",
-                    "version": "1.2.0",
-                    "description": "Universal job capture agent for Job Scraper platform",
-                    "permissions": ["activeTab", "scripting", "storage"],
-                    "host_permissions": ["<all_urls>"],
-                    "action": {
-                        "default_popup": "popup/popup.html",
-                        "default_title": "Zillion PRO Job Collector"
-                    },
-                    "background": {"service_worker": "background/service_worker.js"},
-                    "content_scripts": [{
-                        "matches": ["<all_urls>"],
-                        "js": [
-                            "content/extractors/cleaner.js",
-                            "content/extractors/salary.js",
-                            "content/extractors/jsonld.js",
-                            "content/extractors/ats.js",
-                            "content/extractors/generic.js",
-                            "content/extractors/pagination.js",
-                            "content/paginator.js",
-                            "content/detector.js",
-                            "content/auto_runner.js",
-                            "content/content_script.js"
-                        ],
-                        "run_at": "document_idle"
-                    }]
-                }, indent=2)
-                zip_file.writestr("manifest.json", manifest_content)
+            # Fallback: search parent directories for extension folder
+            search_base = os.getcwd()
+            for _ in range(3):
+                test_p = os.path.join(search_base, "extension")
+                if os.path.isdir(test_p) and os.path.isfile(os.path.join(test_p, "manifest.json")):
+                    extension_dir = test_p
+                    break
+                search_base = os.path.dirname(search_base)
 
-                # Read actual files from extension directory if accessible via relative paths
-                local_ext = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../../../extension"))
-                if not os.path.exists(local_ext):
-                    local_ext = os.path.abspath(os.path.join(os.getcwd(), "extension"))
-
-                if os.path.exists(local_ext):
-                    for root, _, files in os.walk(local_ext):
-                        for file in files:
-                            file_path = os.path.join(root, file)
-                            rel_path = os.path.relpath(file_path, local_ext)
-                            zip_file.write(file_path, rel_path)
-                else:
-                    # Built-in lightweight fallback files
-                    zip_file.writestr("popup/popup.html", """<!DOCTYPE html><html><head><title>Zillion PRO Collector</title></head><body style="width:360px;padding:16px;background:#0f172a;color:#fff;"><h2>Zillion PRO Collector</h2><p>Ready to collect jobs.</p></body></html>""")
-                    zip_file.writestr("popup/popup.js", """console.log('Zillion PRO Collector Loaded');""")
-                    zip_file.writestr("background/service_worker.js", """console.log('Background Worker Active');""")
-
-            zip_buffer.seek(0)
-            return Response(
-                content=zip_buffer.getvalue(),
-                media_type="application/zip",
-                headers={
-                    "Content-Disposition": 'attachment; filename="universal-job-collector-extension.zip"',
-                    "Access-Control-Expose-Headers": "Content-Disposition",
-                },
+        if not extension_dir:
+            raise HTTPException(
+                status_code=404,
+                detail="Extension source directory could not be located on server. Please verify ./extension path."
             )
 
         zip_buffer = io.BytesIO()
