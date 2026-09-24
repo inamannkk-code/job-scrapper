@@ -213,7 +213,14 @@ window.GenericExtractor = {
       const cardLines = (searchScope.innerText || "")
         .split("\n")
         .map(l => l.trim())
-        .filter(l => l.length > 3 && l !== rawTitle && l !== company && l !== location && (!salary || !l.includes(salary)));
+        .filter(l => (
+          l.length > 3 &&
+          l !== rawTitle &&
+          l !== company &&
+          l !== location &&
+          (!salary || !l.includes(salary)) &&
+          !/^(read more|apply now|save job|share job|favorite search|interface navigation|view job|click here|apply)/i.test(l)
+        ));
       if (cardLines.length > 0) {
         description = cardLines.join(" • ");
       }

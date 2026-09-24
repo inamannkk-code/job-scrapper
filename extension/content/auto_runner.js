@@ -373,16 +373,16 @@ window.JobAutoRunner = {
         break;
       }
 
-      // 5. Check 20-Second No-New-Jobs Timeout for Infinite Scroll / Finished Pages
+      // 5. Check 2-Minute No-New-Jobs Timeout for Infinite Scroll / Finished Pages
       if (capturedThisBatch === 0) {
         const idleMs = Date.now() - (this.lastJobCapturedTime || Date.now());
-        if (idleMs >= 20000) {
+        if (idleMs >= 120000) {
           this.state = "IDLE";
           await this.saveState(false);
-          this.updateUI(`✓ Completed harvest! No new jobs found for >20 seconds (${this.totalJobsCaptured} total jobs captured).`);
+          this.updateUI(`✓ Completed harvest! No new jobs found for >2 minutes (${this.totalJobsCaptured} total jobs captured).`);
           break;
         } else {
-          const remainingSec = Math.ceil((20000 - idleMs) / 1000);
+          const remainingSec = Math.ceil((120000 - idleMs) / 1000);
           this.updateUI(`Scrolling... No new jobs for ${Math.round(idleMs / 1000)}s (auto-stop in ${remainingSec}s)`);
         }
       }
@@ -505,7 +505,8 @@ window.JobAutoRunner = {
           "[data-automation*='jobDescription']", "[data-testid*='job-description']",
           ".jobsearch-JobComponent-description", "#jobsearch-ViewjobPaneWrapper",
           ".job-details", "#job-details", "[class*='job-description']",
-          "[class*='jobDescription']", "[class*='job-details']",
+          "[class*='jobDescription']", "[class*='job-details']", "[class*='job_details']",
+          "[class*='job-detail']", "[class*='detail-content']", "[class*='job-summary']",
           "[class*='description']", "[class*='posting-description']",
           ".posting-page", ".job-content", "article", "main", "div.prose"
         ];
