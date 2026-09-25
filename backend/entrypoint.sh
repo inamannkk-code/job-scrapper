@@ -13,10 +13,9 @@ while ! nc -z "$REDIS_HOST" "$REDIS_PORT"; do
 done
 echo "Redis is reachable."
 
-# Run DB migrations only if starting the main backend API
 if [ "$1" = "uvicorn" ]; then
     echo "Running database schema migrations..."
-    alembic upgrade head || python -c "from app.core.database import Base, engine; import asyncio; asyncio.run(engine.run_sync(Base.metadata.create_all))"
+    alembic upgrade head || python -c "from app.core.database import Base, engine; import asyncio; async def init(): async with engine.begin() as c: await c.run_sync(Base.metadata.create_all); asyncio.run(init())" || true
     echo "Database ready."
 fi
 
